@@ -1,21 +1,25 @@
 // The hook mechanism end to end: cedar_base_shader() assembled tests/hooks/offset.vert.glsl into the
-// base shader (offset_hook_shader) and tests/fill_hooks/stripes.frag.glsl into another
-// (stripes_shader), and an instanced square or a rect is drawn through each into a RenderTarget on
-// a hidden GL 3.3 core context and read back; skipped where none can be made (headless CI). The
-// camera puts world (x, y) at pixel (x, y).
+// base shader (offset_hook_shader), tests/stretch_hooks/stretch.vert.glsl into another
+// (stretch_hook_shader) and tests/fill_hooks/stripes.frag.glsl into a third (stripes_shader), and an
+// instanced mesh or a rect is drawn through each into a RenderTarget on a hidden GL 3.3 core
+// context and read back; skipped where none can be made (headless CI). The camera puts world
+// (x, y) at pixel (x, y).
 
 #include "cedar/backend/gl/GLBackend.h"
 #include "cedar/primitives/Primitives.h"
 #include "cedar/resources/RenderTarget.h"
 #include "cedar/vector/Types.h"
 #include "generated/OffsetHookShader.h"
+#include "generated/StretchHookShader.h"
 #include "generated/StripesShader.h"
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <glm/geometric.hpp>
 #include <glm/gtc/packing.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -41,6 +45,15 @@ namespace cedar {
 	static_assert(offsetof(OffsetUniforms, world) == offset_hook_shader::kOffsetWorld.offset);
 	static_assert(sizeof(OffsetUniforms::world) == offset_hook_shader::kOffsetWorld.size);
 	static_assert(offset_hook_shader::kOffset.binding == 1);
+
+	// The block stretch.vert.glsl declares.
+	struct StretchUniforms {
+		cedar::Vec2 across{0.0F, 0.0F};
+		cedar::Vec2 down{0.0F, 0.0F};
+	};
+	static_assert(sizeof(StretchUniforms) == stretch_hook_shader::kStretch.size);
+	static_assert(offsetof(StretchUniforms, across) == stretch_hook_shader::kStretchAcross.offset);
+	static_assert(offsetof(StretchUniforms, down) == stretch_hook_shader::kStretchDown.offset);
 
 	// stripes.frag.glsl's block, padded to its std140 size.
 	struct StripesUniforms {
@@ -248,6 +261,50 @@ namespace cedar {
 		EXPECT_NEAR(pixel(15, 16)[3], 128, 3);
 		EXPECT_EQ(pixel(16, 16)[3], 0);
 		EXPECT_EQ(pixel(17, 16)[3], 0); // inside the strip still, and past the edge
+	}
+
+	class StretchHookTest : public HookShaderTest {
+	  protected:
+		StretchHookTest()
+			: HookShaderTest(stretch_hook_shader::source) {}
+	};
+
+	TEST_F(StretchHookTest, AnEdgeStripAHookStretchesUnequallyAndShearsStillRampsOverOnePixel) {
+		// Columns 0 to 8 solid, then a strip four wide whose edge is at x = 10 (docs/edge-coverage.md).
+		cedar::TessellatedMesh bar;
+		const float			   height = static_cast<float>(kSize);
+		bar.vertices = {{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, height}, {0.0F, height}, {12.0F, 0.0F}, {12.0F, height}};
+		bar.indices = {0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+		bar.edgeSides = {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F};
+		InstancedMeshHandle edged = Primitives::uploadInstancedMesh(bar, 1);
+		ASSERT_TRUE(edged.isValid());
+		const InstanceData instance;
+		const float		   half = static_cast<float>(kSize) * 0.5F;
+		// The hook sends (x, y) to (1.5x + 0.25y, 2y): half as wide again, twice as tall, and leaning.
+		// The edge lands on x = 15 + y / 8 and the strip is six pixels wide across it.
+		const StretchUniforms stretch{.across = {0.5F, 0.25F}, .down = {0.0F, 1.0F}};
+		render([&] {
+			Primitives::setHookUniforms(stretch_hook_shader::kStretch, std::as_bytes(std::span(&stretch, 1)));
+			Primitives::drawInstanced(edged, &instance, 1, {.position = {half, half}});
+		});
+		const cedar::Vec2 outward = glm::normalize(cedar::Vec2(1.0F, -0.125F));
+		int				  partial = 0;
+		for (int y = 0; y < kSize; ++y) {
+			// From column 8 on: the bar's own left side, which has no strip, leans in as far as column 4.
+			for (int x = 8; x < kSize; ++x) {
+				const float distance = glm::dot(cedar::Vec2(static_cast<float>(x) + 0.5F - 15.0F, static_cast<float>(y) + 0.5F), outward);
+				const int	alpha = pixel(x, y)[3];
+				EXPECT_NEAR(alpha, 255.0F * std::clamp(0.5F - distance, 0.0F, 1.0F), 3.0F) << x << ", " << y;
+				if (distance <= -0.52F) {
+					EXPECT_EQ(alpha, 255) << x << ", " << y;
+				}
+				if (distance >= 0.52F) {
+					EXPECT_EQ(alpha, 0) << x << ", " << y;
+				}
+				partial += alpha > 0 && alpha < 255 ? 1 : 0;
+			}
+		}
+		EXPECT_GT(partial, kSize / 2); // the edge crosses the whole target
 	}
 
 	// stripes.frag.glsl over opaque red and blue, four units a stripe. Its pixels a stripe's edge

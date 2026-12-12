@@ -1,8 +1,9 @@
 // An instanced mesh's edge strips (docs/edge-coverage.md): a half plane with a strip along its
-// edge, drawn through Primitives into a RenderTarget on a hidden GL 3.3 core context and read
-// back; skipped where none can be made (headless CI). The camera sits on the world origin, which
-// the edge passes through, so the edge crosses the target's centre at every zoom and a pixel's
-// distance from it is the same sum in every test.
+// edge, and a corner with a mitred strip along its two, drawn through Primitives into a
+// RenderTarget on a hidden GL 3.3 core context and read back; skipped where none can be made
+// (headless CI). The camera sits on the world origin, which the half plane's edge passes through,
+// so the edge crosses the target's centre at every zoom and a pixel's distance from it is the
+// same sum in every test.
 
 #include "cedar/primitives/Primitives.h"
 
@@ -13,6 +14,7 @@
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -23,6 +25,7 @@
 #include <cstdlib>
 #include <memory>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace cedar {
@@ -141,6 +144,82 @@ namespace cedar {
 		// screen: a ramp one pixel wide round the edge, or the strip's own width where that is less.
 		static float coverage(float distance, float stripPixels) {
 			return std::clamp(0.5F - (distance / std::min(stripPixels, 1.0F)), 0.0F, 1.0F);
+		}
+
+		// A corner of a shape: the wedge between two edges that leave `tip` half of `degrees` either
+		// side of `inward`, the unit vector from the tip into the shape.
+		struct Corner {
+			cedar::Vec2 tip;
+			cedar::Vec2 inward;
+			float		degrees;
+
+			cedar::Vec2 along(float sign) const {
+				const float half = sign * degrees * 0.5F * std::numbers::pi_v<float> / 180.0F;
+				return {
+					(inward.x * std::cos(half)) - (inward.y * std::sin(half)), (inward.x * std::sin(half)) + (inward.y * std::cos(half))
+				};
+			}
+			// The unit normal out of the shape across the edge that leaves the tip along `edge`.
+			cedar::Vec2 outward(cedar::Vec2 edge) const {
+				const cedar::Vec2 normal{-edge.y, edge.x};
+				return glm::dot(normal, inward) > 0.0F ? -normal : normal;
+			}
+		};
+
+		// The corner as a mesh: a solid wedge half a strip inside the outline and a strip along each
+		// edge, both strips' inner and outer sides meeting on the corner's bisector, a mitre.
+		static cedar::TessellatedMesh mitredCorner(const Corner& corner, const cedar::Color& fill) {
+			const float			   half = kStripWidth * 0.5F;
+			const float			   mitre = half / std::sin(corner.degrees * 0.5F * std::numbers::pi_v<float> / 180.0F);
+			const cedar::Vec2	   first = corner.along(1.0F);
+			const cedar::Vec2	   second = corner.along(-1.0F);
+			cedar::TessellatedMesh mesh;
+			mesh.vertices = {
+				corner.tip + (corner.inward * mitre),
+				corner.tip + (first * kReach) - (corner.outward(first) * half),
+				corner.tip + (second * kReach) - (corner.outward(second) * half),
+				corner.tip - (corner.inward * mitre),
+				corner.tip + (first * kReach) + (corner.outward(first) * half),
+				corner.tip + (second * kReach) + (corner.outward(second) * half),
+			};
+			mesh.colors.assign(mesh.vertices.size(), fill);
+			mesh.indices = {0, 1, 2, 0, 3, 4, 0, 4, 1, 0, 3, 5, 0, 5, 2};
+			mesh.edgeSides = {0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F};
+			return mesh;
+		}
+
+		// The share of pixel (x, y) inside the corner drawn at `zoom`: the pixel's square cut by each
+		// edge's half plane in turn, and what is left measured.
+		static float cornerCoverage(int x, int y, const Corner& corner, float zoom) {
+			const float				 centre = static_cast<float>(kSize) * 0.5F;
+			const cedar::Vec2		 tip = cedar::Vec2(centre, centre) + (corner.tip * zoom);
+			const float				 left = static_cast<float>(x);
+			const float				 top = static_cast<float>(y);
+			std::vector<cedar::Vec2> kept = {{left, top}, {left + 1.0F, top}, {left + 1.0F, top + 1.0F}, {left, top + 1.0F}};
+			for (const float sign : {1.0F, -1.0F}) {
+				const cedar::Vec2		 normal = corner.outward(corner.along(sign));
+				std::vector<cedar::Vec2> cut;
+				for (size_t index = 0; index < kept.size(); ++index) {
+					const cedar::Vec2 from = kept[index];
+					const cedar::Vec2 to = kept[(index + 1) % kept.size()];
+					const float		  fromOut = glm::dot(from - tip, normal);
+					const float		  toOut = glm::dot(to - tip, normal);
+					if (fromOut <= 0.0F) {
+						cut.push_back(from);
+					}
+					if ((fromOut < 0.0F && toOut > 0.0F) || (fromOut > 0.0F && toOut < 0.0F)) {
+						cut.push_back(from + ((to - from) * (fromOut / (fromOut - toOut))));
+					}
+				}
+				kept = std::move(cut);
+			}
+			float doubled = 0.0F;
+			for (size_t index = 0; index < kept.size(); ++index) {
+				const cedar::Vec2 from = kept[index];
+				const cedar::Vec2 to = kept[(index + 1) % kept.size()];
+				doubled += (from.x * to.y) - (to.x * from.y);
+			}
+			return std::abs(doubled) * 0.5F;
 		}
 
 		GLFWwindow*			 window = nullptr;
@@ -325,6 +404,67 @@ namespace cedar {
 		const int onTheEdge = draw(0.5F)[3];
 		EXPECT_GT(onTheEdge, 96);
 		EXPECT_LT(onTheEdge, 160);
+	}
+
+	// A fragment in a strip knows its own edge alone, so at a corner a pixel takes the share the
+	// nearer edge's half plane would leave it, which the other edge then cuts: the corner draws
+	// fuller than it is, by more the sharper it is, over the pixels that hold its tip. The bounds
+	// are what these placements measure (0.25 and 1 pixel over a tenth at 90 degrees, 0.43, 2 over a
+	// quarter and 3 over a tenth at 30) and a margin, the same at either strip width.
+	TEST_F(EdgeCoverageTest, AMitredCornerIsWithinItsBoundOfItsTrueCoverageAndOnlyRoundItsTip) {
+		struct Bound {
+			float degrees;
+			float worst;	   // the most any pixel's coverage is off its true share
+			int	  overQuarter; // how many pixels may be off by more than a quarter
+			int	  overTenth;   // and by more than a tenth
+			float reach;	   // past this many pixels from the tip a pixel is as true as on a straight edge
+		};
+		constexpr float kStraight = 0.06F; // a slanted straight edge's ramp against its area
+		const float		centre = static_cast<float>(kSize) * 0.5F;
+		for (const Bound& bound : {Bound{90.0F, 0.3F, 1, 2, 1.5F}, Bound{30.0F, 0.5F, 3, 4, 2.5F}}) {
+			for (const float zoom : {1.0F, 8.0F}) {
+				for (const float inwardDegrees : {0.0F, 45.0F, 73.0F, 311.0F}) {
+					// The tip on a pixel's corner, on its centre, and off both.
+					for (const cedar::Vec2 offset : {cedar::Vec2(0.0F, 0.0F), cedar::Vec2(0.5F, 0.5F), cedar::Vec2(0.25F, 0.75F)}) {
+						SCOPED_TRACE(
+							testing::Message() << "a " << bound.degrees << " degree corner, a strip " << zoom * kStripWidth
+											   << " px wide, opening towards " << inwardDegrees << " degrees, its tip (" << offset.x << ", "
+											   << offset.y << ") off the centre"
+						);
+						const Corner corner{.tip = offset / zoom, .inward = direction(inwardDegrees), .degrees = bound.degrees};
+						render(mitredCorner(corner, color(kInk)), zoom, color(kPaper));
+						if (HasFatalFailure()) {
+							return;
+						}
+						int overQuarter = 0;
+						int overTenth = 0;
+						for (int y = 0; y < kSize; ++y) {
+							for (int x = 0; x < kSize; ++x) {
+								const std::array<int, 4> drawn = pixel(x, y);
+								for (size_t channel = 0; channel < 4; ++channel) {
+									EXPECT_GE(drawn[channel], std::min(kInk[channel], kPaper[channel]))
+										<< x << ", " << y << " channel " << channel;
+									EXPECT_LE(drawn[channel], std::max(kInk[channel], kPaper[channel]))
+										<< x << ", " << y << " channel " << channel;
+								}
+								// Blue runs from the paper's 26 to the ink's 255: the widest of the three.
+								const float cover = static_cast<float>(drawn[2] - kPaper[2]) / static_cast<float>(kInk[2] - kPaper[2]);
+								const float over = cover - cornerCoverage(x, y, corner, zoom);
+								const float fromTip = glm::length(
+									cedar::Vec2(static_cast<float>(x) + 0.5F - centre, static_cast<float>(y) + 0.5F - centre) - offset
+								);
+								EXPECT_LE(over, fromTip > bound.reach ? kStraight : bound.worst) << x << ", " << y;
+								EXPECT_GE(over, -kStraight) << x << ", " << y; // never thinner than the corner
+								overQuarter += over > 0.25F ? 1 : 0;
+								overTenth += over > 0.1F ? 1 : 0;
+							}
+						}
+						EXPECT_LE(overQuarter, bound.overQuarter);
+						EXPECT_LE(overTenth, bound.overTenth);
+					}
+				}
+			}
+		}
 	}
 
 } // namespace cedar

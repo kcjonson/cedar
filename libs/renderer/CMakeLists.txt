@@ -91,6 +91,7 @@ if(TARGET cedar_renderer_tests)
     target_include_directories(cedar_renderer_tests PRIVATE ${Stb_INCLUDE_DIR})
     cedar_base_shader(cedar_renderer_tests)
     cedar_base_shader(cedar_renderer_tests HOOKS tests/hooks NAMESPACE offset_hook_shader HEADER generated/OffsetHookShader.h)
+    cedar_base_shader(cedar_renderer_tests HOOKS tests/stretch_hooks NAMESPACE stretch_hook_shader HEADER generated/StretchHookShader.h)
     cedar_base_shader(cedar_renderer_tests HOOKS tests/fill_hooks NAMESPACE stripes_shader HEADER generated/StripesShader.h)
     cedar_art(cedar_renderer_tests tests/art NAMESPACE test_art HEADER generated/TestArt.h)
     add_test(
