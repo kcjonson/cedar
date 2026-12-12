@@ -64,6 +64,14 @@ mesh.edgeSides.insert(mesh.edgeSides.end(), {0.0F, 0.0F, 1.0F, 1.0F});
 // two triangles over the four, as any quad's
 ```
 
+`edgeSides` counts from the mesh's first vertex, and what appends to a mesh
+(`appendShapeMesh`, a caller's own inserts) grows `vertices` and leaves it
+alone. Sides for vertices added after an append go at those vertices' own
+indices: resize `edgeSides` to the vertex count first, as above, or set every
+side once the mesh is whole. Pushed onto a shorter `edgeSides` they land on
+earlier vertices. `Tessellator::Tessellate` clears the mesh it fills, sides
+included.
+
 `Primitives::uploadInstancedMesh` and `drawInstanced` take the mesh as they
 take any other, and an `IndexRange` draws part of it as it does any mesh's.
 
@@ -94,6 +102,15 @@ coverage = clamp(0.5 - (side - 0.5) / clamp(slope, 1e-6, 1.0), 0.0, 1.0);
   value the slope is 0, and the floor keeps the division defined: the triangle
   is covered below one half and empty above. A mesh with no edge sides holds 0
   everywhere, which is coverage 1 exactly.
+- **A corner.** A fragment in a strip knows its own edge alone, so at a mitred
+  corner a pixel takes the share the nearer edge's half plane would leave it,
+  which the other edge then cuts. A convex corner draws fuller than it is over
+  the pixels that hold its tip, never thinner. At 90 degrees one pixel is off
+  by up to a quarter of its coverage, and a pixel out from the tip the edge is
+  as true as a straight one. At 30 degrees the tip's pixel is off by up to
+  0.43, at most two pixels by more than a quarter and three by more than a
+  tenth, and the edge is true from two pixels out. The strip's width on screen
+  changes none of it; `EdgeCoverage.test.cpp` holds the bounds.
 
 The coverage multiplies the fragment's alpha, after the vertex colour, the
 instance's tint and `setBakedAlpha`, and the colour is premultiplied by the
