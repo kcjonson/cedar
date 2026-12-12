@@ -536,14 +536,15 @@ namespace cedar::backend::gl {
 		glBindBuffer(GL_ARRAY_BUFFER, vertices->buffer);
 		switch (desc.layout) {
 			case VertexLayout::Batched:
-				// Locations 0, 2, 6 and 7 are the instanced mesh's, and stay disabled here
+				// Locations 0, 2, 6, 7 and 13 are the instanced mesh's, and stay disabled here
 				batchedAttributes(0);
 				break;
 			case VertexLayout::InstancedMesh:
 				// Locations 1, 3, 4 and 5 stay disabled and read GL's default (0, 0, 0, 1);
-				// the instanced path uses only position and colour.
+				// the instanced path uses only position, colour and edge side.
 				floatAttribute(0, 2, sizeof(InstancedMeshVertex), offsetof(InstancedMeshVertex, position));
 				floatAttribute(2, 4, sizeof(InstancedMeshVertex), offsetof(InstancedMeshVertex, color));
+				floatAttribute(13, 1, sizeof(InstancedMeshVertex), offsetof(InstancedMeshVertex, edgeSide));
 				// Per instance (divisor 1): (worldPosition.xy, rotation, scale), then the tint
 				glBindBuffer(GL_ARRAY_BUFFER, instances->buffer);
 				floatAttribute(6, 4, sizeof(InstanceData), 0, 1);

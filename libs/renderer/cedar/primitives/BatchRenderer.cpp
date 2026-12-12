@@ -1730,8 +1730,8 @@ namespace cedar {
 		InstancedMeshHandle handle;
 		handle.maxInstances = maxInstances;
 
-		// Convert TessellatedMesh to InstancedMeshVertex format
-		// This format is simpler: just position + color (no SDF data needed for entities)
+		// Convert TessellatedMesh to InstancedMeshVertex format: position, colour (white
+		// without the mesh's own) and edge side (0, no edge, past the end of the mesh's)
 		std::vector<InstancedMeshVertex> meshVertices;
 		meshVertices.reserve(mesh.vertices.size());
 
@@ -1739,10 +1739,11 @@ namespace cedar {
 		cedar::Color defaultColor(1.0F, 1.0F, 1.0F, 1.0F);
 
 		for (size_t i = 0; i < mesh.vertices.size(); ++i) {
-			InstancedMeshVertex v;
-			v.position = mesh.vertices[i];
-			v.color = hasColors ? mesh.colors[i] : defaultColor;
-			meshVertices.push_back(v);
+			meshVertices.push_back(
+				{.position = mesh.vertices[i],
+				 .color = hasColors ? mesh.colors[i] : defaultColor,
+				 .edgeSide = i < mesh.edgeSides.size() ? mesh.edgeSides[i] : 0.0F}
+			);
 		}
 
 		handle.vertices =

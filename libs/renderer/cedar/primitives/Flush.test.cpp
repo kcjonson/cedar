@@ -760,6 +760,48 @@ namespace cedar {
 		EXPECT_EQ(gpu->live().geometries, before.geometries);
 	}
 
+	TEST_F(FlushTest, AnInstancedMeshUploadsItsEdgeSidesAndZeroWhereItHasNone) {
+		static_assert(offsetof(InstancedMeshVertex, position) == 0);
+		static_assert(offsetof(InstancedMeshVertex, color) == 8);
+		static_assert(offsetof(InstancedMeshVertex, edgeSide) == 24);
+		EXPECT_EQ(InstancedMeshVertex{}.edgeSide, 0.0F);
+		EXPECT_TRUE(cedar::TessellatedMesh().edgeSides.empty());
+
+		// What the mesh's one draw holds in its vertex buffer.
+		const auto uploaded = [&](const cedar::TessellatedMesh& mesh) {
+			InstancedMeshHandle handle = Primitives::uploadInstancedMesh(mesh, 1);
+			const InstanceData	instance;
+			gpu->clearRecord();
+			Primitives::drawInstanced(handle, &instance, 1, {});
+			return contents<InstancedMeshVertex>(gpu->geometry(gpu->draws().at(0).call.geometry)->vertices);
+		};
+		cedar::TessellatedMesh quad;
+		quad.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
+		quad.indices = {0, 1, 2, 0, 2, 3};
+
+		// Without sides every vertex is in the shape, white without colours either.
+		const std::vector<InstancedMeshVertex> plain = uploaded(quad);
+		ASSERT_EQ(plain.size(), 4U);
+		for (size_t corner = 0; corner < plain.size(); ++corner) {
+			EXPECT_EQ(plain[corner].position, quad.vertices[corner]);
+			const cedar::Color& color = plain[corner].color;
+			EXPECT_EQ(cedar::Vec4(color.r, color.g, color.b, color.a), cedar::Vec4(1.0F));
+			EXPECT_EQ(plain[corner].edgeSide, 0.0F);
+		}
+
+		// Sides for the first three: the fourth is past their end.
+		quad.edgeSides = {0.0F, 1.0F, 0.5F};
+		const std::vector<InstancedMeshVertex> edged = uploaded(quad);
+		ASSERT_EQ(edged.size(), 4U);
+		EXPECT_EQ(edged[0].edgeSide, 0.0F);
+		EXPECT_EQ(edged[1].edgeSide, 1.0F);
+		EXPECT_EQ(edged[2].edgeSide, 0.5F);
+		EXPECT_EQ(edged[3].edgeSide, 0.0F);
+
+		quad.clear();
+		EXPECT_TRUE(quad.edgeSides.empty());
+	}
+
 	TEST_F(FlushTest, AnInstancedIndexRangeDrawsItsSliceAndRejectsWhatIsNotWholeTriangles) {
 		// Three quads, 18 indices.
 		cedar::TessellatedMesh quads;

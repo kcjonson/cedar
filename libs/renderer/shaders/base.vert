@@ -11,6 +11,10 @@
 layout(location = 0) in vec2 a_position; // local mesh position, or world position when baked
 layout(location = 2) in vec4 a_color;	 // vertex colour, straight alpha
 
+// Per vertex, for the instanced path alone: which side of the shape's edge the vertex is on, 0 in
+// the shape and 1 on the outer side of an edge strip (docs/edge-coverage.md)
+layout(location = 13) in float a_edgeSide;
+
 // Per instance, for the batched path: a BatchInstance (backend/Backend.h), what each
 // field holds set by its mode (BatchRenderer.h has the table)
 layout(location = 1) in vec4 a_corners01; // top-left xy, top-right xy, screen space
@@ -30,7 +34,8 @@ layout(location = 12) in uvec4 a_mode;	  // mode, texture slot (a rect's fill ho
 #include "hooks.glsl"
 #include "includes/instancing.glsl"
 
-out vec2		 v_local;	 // rect, shadow and stroke: from the box's centre; arc: turned so its middle is +x
+out vec2		 v_local;	 // rect, shadow and stroke: from the box's centre; arc: turned so its middle is +x;
+							 // instanced: x the vertex's edge side
 out vec2		 v_texCoord; // image and text
 out vec4		 v_fill;	 // premultiplied, but straight for the instanced and baked paths
 flat out vec2	 v_halfSize; // rect, shadow and stroke
@@ -97,6 +102,7 @@ void main() {
 		gl_Position = u_projection * u_transform * vec4(instanceToScreen(a_position), 0.0, 1.0);
 		v_fill = a_color * getInstanceColorTint();
 		gl_Position.z = coverageDepth(v_fill.a);
+		v_local = vec2(a_edgeSide, 0.0);
 		v_mode = uvec3(kModeInstanced, 0u, 0u);
 		return;
 	}

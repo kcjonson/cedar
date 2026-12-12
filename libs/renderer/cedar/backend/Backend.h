@@ -39,12 +39,14 @@ namespace cedar { // NOLINT(readability-identifier-naming)
 	};
 	static_assert(sizeof(BatchInstance) == 104, "BatchInstance is the 104-byte stride of the Batched layout");
 
-	// An instanced mesh vertex (VertexLayout::InstancedMesh), attributes 0 and 2; the
+	// An instanced mesh vertex (VertexLayout::InstancedMesh), attributes 0, 2 and 13; the
 	// per-instance InstanceData (primitives/InstanceData.h) supplies 6 and 7.
 	struct InstancedMeshVertex {
-		cedar::Vec2	 position; // Local mesh position, transformed by the instance
-		cedar::Color color;	   // Vertex color, multiplied by the instance tint
+		cedar::Vec2	 position;		  // Local mesh position, transformed by the instance
+		cedar::Color color;			  // Vertex color, multiplied by the instance tint
+		float		 edgeSide = 0.0F; // 0 in the shape, 1 on an edge strip's outer side (docs/edge-coverage.md)
 	};
+	static_assert(sizeof(InstancedMeshVertex) == 28, "InstancedMeshVertex is the 28-byte stride of the InstancedMesh layout");
 
 } // namespace cedar
 

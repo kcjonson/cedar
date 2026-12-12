@@ -716,6 +716,44 @@ namespace cedar {
 		EXPECT_NEAR(rgba(250, 250)[0], 191, 2); // white at three quarters over transparent black
 	}
 
+	// A mesh element with an edge strip (docs/edge-coverage.md): a bar holding 0.8 whose edge runs
+	// down the centres of column 100, in a strip eight wide. Alone, and as the greater of an
+	// isolated group over a bar holding 0.3 everywhere, its value is scaled by the edge's coverage
+	// over the pixel round the edge and is nothing past it, though the strip reaches on.
+	TEST_F(CoverageDrawTest, AMeshElementsEdgeStripScalesItsValueOverThePixelRoundItsEdge) {
+		const float			   size = static_cast<float>(kSize);
+		cedar::TessellatedMesh bar;
+		bar.vertices = {{0.0F, 0.0F}, {96.5F, 0.0F}, {96.5F, size}, {0.0F, size}, {104.5F, 0.0F}, {104.5F, size}};
+		bar.colors.assign(bar.vertices.size(), cedar::Color(1.0F, 1.0F, 1.0F, 0.8F));
+		bar.indices = {0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+		bar.edgeSides = {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F};
+		InstancedMeshHandle edged = Primitives::uploadInstancedMesh(bar, 1);
+		ASSERT_TRUE(edged.isValid());
+		const Primitives::WorldCamera camera{.position = {size / 2.0F, size / 2.0F}}; // world is screen
+
+		const std::vector<MaskElement> alone = {{.mesh = {edged, camera}}};
+		const std::array<MaskLayer, 1> aloneMask = {{{.image = MaskImage::svgMask(alone)}}};
+		render(aloneMask);
+		EXPECT_NEAR(value({50.5F, 200.5F}), 0.8F, kTolerance);
+		EXPECT_NEAR(value({99.5F, 200.5F}), 0.8F, kTolerance);	// in the strip, a pixel inside the edge
+		EXPECT_NEAR(value({100.5F, 200.5F}), 0.4F, kTolerance); // on the edge
+		EXPECT_LE(value({101.5F, 200.5F}), kTolerance);
+		EXPECT_LE(value({103.5F, 200.5F}), kTolerance);
+
+		const std::array<Vec2, 4>	   low = {{{0.0F, 0.0F}, {200.0F, 0.0F}, {200.0F, size}, {0.0F, size}}};
+		const std::vector<MaskElement> pair = {
+			{.points = low, .paint = MaskPaint::solid(0.3F)},
+			{.mesh = {edged, camera}, .blend = MixBlendMode::Lighten},
+		};
+		const std::vector<MaskElement> grouped = {{.children = pair, .blend = MixBlendMode::Lighten}};
+		const std::array<MaskLayer, 1> groupedMask = {{{.image = MaskImage::svgMask(grouped)}}};
+		render(groupedMask);
+		EXPECT_NEAR(value({50.5F, 200.5F}), 0.8F, kTolerance);
+		EXPECT_NEAR(value({99.5F, 200.5F}), 0.8F, kTolerance);
+		EXPECT_NEAR(value({101.5F, 200.5F}), 0.3F, kTolerance); // past the edge the strip is dropped, and the other bar shows
+		EXPECT_NEAR(value({150.5F, 200.5F}), 0.3F, kTolerance);
+	}
+
 	// The unseen fill's mask of 7.5: the view less the record's meshes and the pending shapes, and over
 	// them the feather of the seen area's edge, the record's pieces kept in two cells (two meshes
 	// sharing an edge), a pending shape abutting the record along its edge and a pending leg

@@ -227,6 +227,29 @@ namespace cedar {
 		EXPECT_EQ(litCount(), 1);
 	}
 
+	TEST_F(ShaderHooksTest, AnEdgeStripAHookMovesStillRampsOverThePixelRoundItsEdge) {
+		// Columns 0 to 8 solid, then a strip four wide whose edge is at x = 10 (docs/edge-coverage.md).
+		cedar::TessellatedMesh bar;
+		const float			   height = static_cast<float>(kSize);
+		bar.vertices = {{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, height}, {0.0F, height}, {12.0F, 0.0F}, {12.0F, height}};
+		bar.indices = {0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+		bar.edgeSides = {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F};
+		InstancedMeshHandle edged = Primitives::uploadInstancedMesh(bar, 1);
+		ASSERT_TRUE(edged.isValid());
+		const InstanceData instance;
+		const float		   half = static_cast<float>(kSize) * 0.5F;
+		render([&] {
+			// The hooks move the edge to x = 15.5, the centre of column 15.
+			offsets({.local = {2.0F, 0.0F}, .world = {3.5F, 0.0F}});
+			Primitives::drawInstanced(edged, &instance, 1, {.position = {half, half}});
+		});
+		EXPECT_EQ(pixel(13, 16)[3], 255);
+		EXPECT_EQ(pixel(14, 16)[3], 255);
+		EXPECT_NEAR(pixel(15, 16)[3], 128, 3);
+		EXPECT_EQ(pixel(16, 16)[3], 0);
+		EXPECT_EQ(pixel(17, 16)[3], 0); // inside the strip still, and past the edge
+	}
+
 	// stripes.frag.glsl over opaque red and blue, four units a stripe. Its pixels a stripe's edge
 	// doesn't cross are exactly one colour; the rects' own edges ramp over a pixel, so the checks
 	// keep off them.

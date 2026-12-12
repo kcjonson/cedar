@@ -119,6 +119,14 @@ namespace cedar {
 		std::vector<cedar::Color> colors;	// Per-vertex colors (parallel to vertices)
 		std::vector<MeshPart>	  parts;	// Named sub-ranges (one per SVG shape); may be empty
 
+		// Which side of the shape's edge each vertex is on, for a mesh drawn with
+		// Primitives::drawInstanced (docs/edge-coverage.md): 0 in the shape and on the inner side
+		// of a strip of triangles laid along an edge, 1 on the strip's outer side, the edge itself
+		// down the strip's middle. The edge then draws one device pixel soft at any zoom. Parallel
+		// to vertices from the first; a vertex past its end is 0, so a mesh with none draws hard
+		// edged, as its triangles fall.
+		std::vector<float> edgeSides;
+
 		TessellatedMesh() = default;
 
 		// Get triangle count
@@ -136,6 +144,7 @@ namespace cedar {
 			indices.clear();
 			colors.clear();
 			parts.clear();
+			edgeSides.clear();
 		}
 
 		// Reserve memory for vertices, indices, and colors

@@ -135,6 +135,17 @@ float coverage(float edge, float dist, float pixelSize) {
 	return 1.0 - smoothstep(edge - pixelSize, edge + pixelSize, dist);
 }
 
+// How much of the pixel an instanced mesh covers at an edge strip (docs/edge-coverage.md). `side`
+// is the vertices' edge side, 0 in the shape and on a strip's inner side and 1 on its outer side,
+// the edge where it passes a half; `sidePerPixel` is how far it moves in one pixel, one over the
+// strip's width on screen. A strip a pixel wide or more ramps over the one pixel round the edge.
+// A narrower one ramps over its own width, 1 on its inner side to 0 on its outer. Where the side
+// stands still it covers all below a half and nothing above, and the floor keeps that from a
+// division by zero: a mesh with no strips holds 0 everywhere, which is 1 exactly.
+float edgeCoverage(float side, float sidePerPixel) {
+	return clamp(0.5 - (side - 0.5) / clamp(sidePerPixel, 1e-6, 1.0), 0.0, 1.0);
+}
+
 // A premultiplied colour, its alpha 0 when additive.
 vec4 blended(vec4 color, bool additive) {
 	return vec4(color.rgb, additive ? 0.0 : color.a);
@@ -158,7 +169,13 @@ void shade() {
 	bool additive = (v_mode.y & kFlagAdditive) != 0u;
 
 	if (mode == kModeInstanced) {
-		float alpha = v_fill.a * u_bakedAlpha;
+		// v_local.x is the edge side on the instanced path and 0, no edge, on the baked one.
+		// A pixel the edge leaves empty is dropped, so a mask's mesh layer ends at the edge too.
+		float edge = edgeCoverage(v_local.x, length(vec2(localDx.x, localDy.x)));
+		if (edge <= 0.0) {
+			discard;
+		}
+		float alpha = v_fill.a * u_bakedAlpha * edge;
 		FragColor = vec4(v_fill.rgb * alpha, alpha);
 		return;
 	}

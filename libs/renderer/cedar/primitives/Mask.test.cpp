@@ -586,6 +586,23 @@ namespace cedar {
 		expectNear(pixel(16, 12), kBlue);
 	}
 
+	TEST_F(MaskDrawTest, AMeshLayerWithAnEdgeStripEndsAtItsEdgeNotTheStripsOuterSide) {
+		// Columns 0 to 12 solid, then a strip eight wide whose edge is at x = 16 (docs/edge-coverage.md).
+		cedar::TessellatedMesh bar;
+		bar.vertices = {{0.0F, 0.0F}, {12.0F, 0.0F}, {12.0F, kSize}, {0.0F, kSize}, {20.0F, 0.0F}, {20.0F, kSize}};
+		bar.indices = {0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2};
+		bar.edgeSides = {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F};
+		InstancedMeshHandle edged = Primitives::uploadInstancedMesh(bar, 1);
+		ASSERT_TRUE(edged.isValid());
+		const std::array<MaskLayer, 1> mask = {{{.image = MaskImage::mesh(edged, {.position = {16.0F, 16.0F}})}}};
+		render([&] { fill(cedar::Color::red(), mask); });
+		expectNear(pixel(4, 16), kRed);
+		expectNear(pixel(14, 16), kRed);  // in the strip, inside the edge
+		expectNear(pixel(17, 16), kBlue); // in the strip, a pixel and a half past the edge
+		expectNear(pixel(19, 16), kBlue);
+		expectNear(pixel(24, 16), kBlue);
+	}
+
 	TEST_F(MaskDrawTest, AFlushLeavesTheFixedStateAndAGamesLeftoverStencilChangesNothing) {
 		const std::array<MaskLayer, 1> left = {{{.image = MaskImage::rect({0.0F, 0.0F, 16.0F, 32.0F})}}};
 		render([&] {
