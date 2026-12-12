@@ -81,6 +81,8 @@ host dependency, whose `glslangValidator` checks the base shader at build time.
 - [docs/shader-hooks.md](docs/shader-hooks.md): how a consumer adds vertex code
   and per-pixel fills to the one program at build time
 - [docs/masks.md](docs/masks.md): CSS `mask` and `mask-composite` on a rect
+- [docs/edge-coverage.md](docs/edge-coverage.md): an instanced mesh's edge
+  strips, which draw its edge one device pixel soft at any zoom
 
 These were written in salal and still read from there in places: a "game" is
 any consumer, and links into salal's architecture and decision records point at

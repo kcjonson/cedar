@@ -79,7 +79,8 @@ and every other global it declares should carry the prefix too
 (`sway_gust`, say); two hooks declaring the same name fail in
 `glslangValidator`, as does a hook reusing one of the base shader's. A vertex hook sees
 the base shader's attributes and its `DrawUniforms` block. On the instanced-mesh
-path, where hooks run, only `a_position` and `a_color` (0 and 2) carry data; the
+path, where hooks run, only `a_position`, `a_color` and `a_edgeSide` (0, 2 and 13)
+carry data, the last 0 for a mesh with no edge strips; the
 batched quad's per-instance attributes (1, 3 to 5 and 8 to 12) read GL's
 defaults there. It doesn't see the mesh's instance attributes `a_instanceData1`
 and `a_instanceData2`, which
@@ -104,6 +105,14 @@ Each returns the position it was given, moved or not. `instancePosition` is the
 instance's world position (`InstanceData::worldPosition`); `localPosition` is
 the mesh vertex as uploaded, before any `instanceLocal` hook. A hook defines
 either point or both, and one that defines neither fails the build.
+
+A hook moves positions and nothing else: a vertex keeps its colour and its edge
+side ([edge-coverage.md](edge-coverage.md)) wherever a hook puts it. The
+fragment stage measures an edge strip on screen, after the hooks, so a strip a
+hook slides, stretches or shears still draws its edge one device pixel soft
+down its middle, and one a hook squeezes under a pixel wide draws as any strip
+that narrow does. A hook that moves a strip's two sides by different amounts
+moves the edge to wherever the strip's middle lands.
 
 ## The chain
 

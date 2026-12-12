@@ -128,7 +128,9 @@ being added.
 - **A rect, polygon or mesh layer's coverage is binary.** It covers a pixel when the pixel's centre is
   inside it, so its edges are hard and two layers that share an edge share no pixel. A content
   layer's is partial (below). The masked rect itself keeps its own anti-aliased edge, rounded corners
-  and border; its shadow is masked with it.
+  and border; its shadow is masked with it. A mesh with edge strips ([edge-coverage.md](edge-coverage.md))
+  covers the pixels its edge covers at all, so the layer ends within a pixel of the edge and not at
+  the strips' outer sides.
 - **Coordinates.** A `rect` or `polygon` layer is in the current transform's space, mapped at the draw
   like any batched draw. A `mesh` layer is in world space under its camera, one copy at the world
   origin, as `drawInstanced` would draw it with an identity instance.
@@ -166,7 +168,11 @@ being added.
 - **Paint.** A polygon is filled by its paint, black unless set. A linear gradient runs from `fromValue`
   at `from` to `toValue` at `to`, in the element's own space, padded past each end; with `from` equal to
   `to` it is `toValue` everywhere, as SVG paints it. A mesh element's value at a vertex is the vertex
-  colour's alpha, its colour read as white, linear over each triangle; its `paint` is ignored.
+  colour's alpha, its colour read as white, linear over each triangle; its `paint` is ignored. Where
+  the mesh has edge strips ([edge-coverage.md](edge-coverage.md)) the value is scaled by the edge's
+  coverage over the pixel round the edge and the element lands nowhere past it. An isolated group
+  picks its greatest from the values before that scaling, so on that one pixel a mesh that wins
+  gives its scaled value even where another element's is greater.
 - **Where it sits.** One content layer, the top layer. Under it any rect, polygon and mesh layers
   composite as before, to 0 or 1, and the content layer's `composite` puts it on them: `Add`, source
   over, is the greater of the two (with a binary layer under it, nothing is darkened twice), `Subtract`,
