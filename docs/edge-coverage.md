@@ -110,7 +110,9 @@ coverage = clamp(0.5 - (side - 0.5) / clamp(slope, 1e-6, 1.0), 0.0, 1.0);
   as true as a straight one. At 30 degrees the tip's pixel is off by up to
   0.43, at most two pixels by more than a quarter and three by more than a
   tenth, and the edge is true from two pixels out. The strip's width on screen
-  changes none of it; `EdgeCoverage.test.cpp` holds the bounds.
+  changes none of it; `EdgeCoverage.test.cpp` holds the bounds. They are for a
+  convex corner with both sides mitred, which is what the test draws: it
+  measures no reflex corner, and none whose outer side is cut short.
 
 The coverage multiplies the fragment's alpha, after the vertex colour, the
 instance's tint and `setBakedAlpha`, and the colour is premultiplied by the
