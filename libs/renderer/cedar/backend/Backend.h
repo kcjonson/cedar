@@ -181,7 +181,7 @@ namespace cedar::backend {
 	constexpr const char* kDrawUniformsBlock = "DrawUniforms";
 
 	// The per-draw uniforms: the std140 block DrawUniforms in
-	// shaders/includes/uniforms.glsl, member for member, padded to 192 bytes. In this
+	// shaders/includes/uniforms.glsl, member for member, padded to 208 bytes. In this
 	// order std140 puts no padding between members (mat4 on 16 bytes, vec2 on 8, scalars
 	// on 4); the offsets are asserted below and against the linked program in
 	// GLBackend.test.cpp. Change the two together.
@@ -199,6 +199,8 @@ namespace cedar::backend {
 		// A partial-coverage mask's value as depth: with a span, a vertex's depth is base plus
 		// its colour's alpha times span; with none, every vertex is at depth 0 in clip space.
 		cedar::Vec2 coverageDepth{0.0F, 0.0F}; // (base, span), window depth
+		cedar::Vec2 cameraTurn{1.0F, 0.0F};	   // the turn about cameraPosition, (cos, sin)
+		cedar::Vec2 cameraBend{0.0F, 0.0F};	   // the camera's second-order term, per world unit
 		int32_t		straightOutput = 0;		   // 1: the fragment's colour leaves straight, not premultiplied
 		float		padding[3] = {};		   // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
 	};
@@ -213,8 +215,10 @@ namespace cedar::backend {
 	static_assert(offsetof(DrawUniforms, pixelRatio) == 160);
 	static_assert(offsetof(DrawUniforms, instanced) == 164);
 	static_assert(offsetof(DrawUniforms, coverageDepth) == 168);
-	static_assert(offsetof(DrawUniforms, straightOutput) == 176);
-	static_assert(sizeof(DrawUniforms) == 192);
+	static_assert(offsetof(DrawUniforms, cameraTurn) == 176);
+	static_assert(offsetof(DrawUniforms, cameraBend) == 184);
+	static_assert(offsetof(DrawUniforms, straightOutput) == 192);
+	static_assert(sizeof(DrawUniforms) == 208);
 
 	// One per GPU context. Every handle it returns is invalid when the object could
 	// not be made (logged), and every call taking a stale or invalid handle does

@@ -16,5 +16,7 @@ layout(std140) uniform DrawUniforms {
 	float u_pixelRatio;     // 160 physical pixels per logical pixel
 	int   u_instanced;      // 164 0 batched, 1 GPU instancing, 2 baked world space
 	vec2  u_coverageDepth;  // 168 a partial-coverage mask's value as window depth: (base, span), none at span 0
-	int   u_straightOutput; // 176 1: the fragment's colour leaves straight, not premultiplied
+	vec2  u_cameraTurn;     // 176 the camera's turn about its position: (cos, sin), (1, 0) for none
+	vec2  u_cameraBend;     // 184 the camera's second-order term, per world unit, 0 for none
+	int   u_straightOutput; // 192 1: the fragment's colour leaves straight, not premultiplied
 };

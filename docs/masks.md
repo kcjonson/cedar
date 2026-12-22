@@ -131,7 +131,8 @@ being added.
   and border; its shadow is masked with it.
 - **Coordinates.** A `rect` or `polygon` layer is in the current transform's space, mapped at the draw
   like any batched draw. A `mesh` layer is in world space under its camera, one copy at the world
-  origin, as `drawInstanced` would draw it with an identity instance.
+  origin, as `drawInstanced` would draw it with an identity instance, the camera's turn and bend
+  included ([world-camera.md](world-camera.md)).
 - **Fill rule.** A polygon fills by the nonzero rule, tessellated as `drawPolygon`'s fill is and from
   the same cache, so a self-crossing outline covers what drawPolygon would fill.
 - **Lifetime.** Everything a draw's args point at is read during the call: rect and polygon layers are

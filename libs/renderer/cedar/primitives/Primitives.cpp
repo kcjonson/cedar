@@ -1094,7 +1094,7 @@ namespace cedar::Primitives {
 		IndexRange				   indices
 	) {
 		if (g_batchRenderer != nullptr) {
-			g_batchRenderer->drawInstanced(handle, instances, count, camera.position, camera.zoom, camera.pixelsPerMeter, indices);
+			g_batchRenderer->drawInstanced(handle, instances, count, camera, indices);
 		}
 	}
 

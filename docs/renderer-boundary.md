@@ -96,7 +96,7 @@ namespace Primitives {
 	void clear(Color); // PR 1 adds it and migrates no caller; scenes and apps move to it as they are touched (AssetRenderer in PR 2)
 	void invalidateState(); // PR 4: a foreign GL pass that leaves depth test, culling or scissor on, or binds uniform point 0, says so; the renderer never queries state (dual-deck-builder R2.15)
 	void readBackbuffer(std::span<uint8_t> rgba, int& width, int& height); // PR 2: the screenshot route
-	struct WorldCamera { Vec2 position; float zoom = 1.0F; float pixelsPerMeter = 1.0F; }; // from here down: what replaces getBatchRenderer() and getShaderProgram()
+	struct WorldCamera { Vec2 position; float zoom = 1.0F; float pixelsPerMeter = 1.0F; float turn = 0.0F; Vec2 bend; }; // from here down: what replaces getBatchRenderer() and getShaderProgram()
 	void drawGlyphs(const FontRenderer::GlyphQuad* quads, size_t count, float zIndex = 0.0F, BlendMode blend = BlendMode::Alpha); // colour, atlas and the atlas's distance range from each quad; this sketch took a family too, until a caller drew one family's quads with another's atlas (v0.9.0), and PR 3 added the blend
 	InstancedMeshHandle uploadInstancedMesh(const cedar::TessellatedMesh& mesh, uint32_t maxInstances = 10000);
 	void releaseInstancedMesh(InstancedMeshHandle&);
@@ -163,7 +163,7 @@ struct ShaderSource { const char* vertex; const char* fragment; std::span<const 
 struct GeometryDesc { VertexLayout layout; BufferHandle vertices, indices, instances; };
 struct StencilState { bool test; StencilFunction function; uint8_t reference, readMask, writeMask; StencilOperation fail, pass; }; // what a CSS mask's build and test use (masks.md); test off is the fixed state
 struct DrawCall { PipelineHandle pipeline; GeometryHandle geometry; BlendState blend; StencilState stencil; bool writeColour; TextureHandle texture; uint32_t indexOffset; uint32_t indexCount; uint32_t instanceCount; };
-struct DrawUniforms { /* the 10 non-sampler uniforms, the std140 block in shaders/includes/uniforms.glsl: 176 bytes (16 and 208 until the grass deform left), every offset static_asserted */ };
+struct DrawUniforms { /* the 14 non-sampler uniforms, the std140 block in shaders/includes/uniforms.glsl: 208 bytes, every offset static_asserted */ };
 class Backend { // one per context; depth off, cull off, no scissor and no stencil test are fixed state, set at creation, beginFrame and invalidateState
 	virtual void beginFrame() = 0;
 	virtual void endFrame() = 0;

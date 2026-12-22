@@ -1396,7 +1396,7 @@ namespace cedar {
 			stencil.readMask = static_cast<uint8_t>(kCoverBoxBit | kElementMaskAccumulatorBit);
 		}
 		if (element.meshGeometry.isValid()) {
-			backend::DrawUniforms world = worldUniforms(element.camera.position, element.camera.zoom, element.camera.pixelsPerMeter);
+			backend::DrawUniforms world = worldUniforms(element.camera);
 			world.bakedAlpha = 1.0F;
 			world.coverageDepth = coverageDepth;
 			useUniforms(world);
@@ -1541,7 +1541,7 @@ namespace cedar {
 			if (layer.meshGeometry.isValid()) {
 				// One copy at the world origin under the layer's camera, drawn under the
 				// instanced uniforms, then the batch's again.
-				useUniforms(worldUniforms(layer.camera.position, layer.camera.zoom, layer.camera.pixelsPerMeter));
+				useUniforms(worldUniforms(layer.camera));
 				const InstanceData origin;
 				gpu.updateBuffer(layer.meshInstances, 0, sizeof(InstanceData), &origin);
 				drawCalls.push_back(
@@ -1566,7 +1566,17 @@ namespace cedar {
 		return inverted;
 	}
 
-	backend::DrawUniforms BatchRenderer::worldUniforms(cedar::Vec2 cameraPosition, float cameraZoom, float pixelsPerMeter) const {
+	namespace {
+		void setCamera(backend::DrawUniforms& uniforms, const Primitives::WorldCamera& camera) {
+			uniforms.cameraPosition = camera.position;
+			uniforms.cameraZoom = camera.zoom;
+			uniforms.pixelsPerMeter = camera.pixelsPerMeter;
+			uniforms.cameraTurn = cedar::Vec2(std::cos(camera.turn), std::sin(camera.turn));
+			uniforms.cameraBend = camera.bend;
+		}
+	} // namespace
+
+	backend::DrawUniforms BatchRenderer::worldUniforms(const Primitives::WorldCamera& camera) const {
 		backend::DrawUniforms world = uniforms;
 		world.projection = coordinateSystem != nullptr
 							   ? coordinateSystem->CreateScreenSpaceProjection()
@@ -1574,9 +1584,7 @@ namespace cedar {
 		// World to screen is done in the shader from the camera
 		world.transform = cedar::Mat4(1.0F);
 		world.instanced = 1;
-		world.cameraPosition = cameraPosition;
-		world.cameraZoom = cameraZoom;
-		world.pixelsPerMeter = pixelsPerMeter;
+		setCamera(world, camera);
 		// Logical pixels, as the projection is (CreateScreenSpaceProjection uses logical pixels)
 		world.viewportSize = cedar::Vec2(static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));
 		if (coordinateSystem != nullptr) {
@@ -1781,13 +1789,11 @@ namespace cedar {
 	}
 
 	void BatchRenderer::drawInstanced(
-		const InstancedMeshHandle& handle,
-		const InstanceData*		   instances,
-		uint32_t				   count,
-		cedar::Vec2				   cameraPosition,
-		float					   cameraZoom,
-		float					   pixelsPerMeter,
-		Primitives::IndexRange	   indices
+		const InstancedMeshHandle&	   handle,
+		const InstanceData*			   instances,
+		uint32_t					   count,
+		const Primitives::WorldCamera& camera,
+		Primitives::IndexRange		   indices
 	) {
 		if (!handle.isValid() || count == 0 || instances == nullptr) {
 			return;
@@ -1816,7 +1822,7 @@ namespace cedar {
 			return;
 		}
 
-		uniforms = worldUniforms(cameraPosition, cameraZoom, pixelsPerMeter);
+		uniforms = worldUniforms(camera);
 		gpu.setUniforms(uniforms);
 
 		// Handle overflow by batching multiple draw calls if needed
@@ -1871,9 +1877,7 @@ namespace cedar {
 
 		// Baked world-space mode (u_instanced = 2)
 		uniforms.instanced = 2;
-		uniforms.cameraPosition = camera.position;
-		uniforms.cameraZoom = camera.zoom;
-		uniforms.pixelsPerMeter = camera.pixelsPerMeter;
+		setCamera(uniforms, camera);
 		uniforms.viewportSize = cedar::Vec2(width, height);
 		uniforms.bakedAlpha = 1.0F;
 		gpu.setUniforms(uniforms);
