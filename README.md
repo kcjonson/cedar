@@ -78,6 +78,8 @@ host dependency, whose `glslangValidator` checks the base shader at build time.
 
 - [docs/renderer-boundary.md](docs/renderer-boundary.md): the backend
   boundary, the handles, and what a backend implements
+- [docs/world-camera.md](docs/world-camera.md): how a world draw's camera puts
+  a point on the screen, its turn and its second-order bend
 - [docs/shader-hooks.md](docs/shader-hooks.md): how a consumer adds vertex code
   and per-pixel fills to the one program at build time
 - [docs/masks.md](docs/masks.md): CSS `mask` and `mask-composite` on a rect

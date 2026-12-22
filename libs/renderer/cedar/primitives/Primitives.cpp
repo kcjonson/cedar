@@ -1094,7 +1094,7 @@ namespace cedar::Primitives {
 		IndexRange				   indices
 	) {
 		if (g_batchRenderer != nullptr) {
-			g_batchRenderer->drawInstanced(handle, instances, count, camera.position, camera.zoom, camera.pixelsPerMeter, indices);
+			g_batchRenderer->drawInstanced(handle, instances, count, camera, indices);
 		}
 	}
 
@@ -1139,9 +1139,9 @@ namespace cedar::Primitives {
 		setHookUniforms(hook, bytes);
 	}
 
-	void beginBakedPass(const WorldCamera& camera) {
+	void beginBakedPass(const WorldCamera& camera, BakedVertices vertices) {
 		if (g_batchRenderer != nullptr) {
-			g_batchRenderer->beginBakedPass(camera);
+			g_batchRenderer->beginBakedPass(camera, vertices);
 		}
 	}
 
