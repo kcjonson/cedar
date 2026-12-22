@@ -456,27 +456,23 @@ namespace cedar { // NOLINT(readability-identifier-naming)
 		/// @param handle Mesh handle from uploadInstancedMesh
 		/// @param instances Array of per-instance data (world position, rotation, scale, color)
 		/// @param count Number of instances to draw
-		/// @param cameraPosition Camera world position (center of view)
-		/// @param cameraZoom Camera zoom level (1.0 = normal)
-		/// @param pixelsPerMeter World scale factor
+		/// @param camera The view the instances are projected with
 		/// @param indices The part of the mesh's index buffer each instance draws
 		void drawInstanced(
-			const InstancedMeshHandle& handle,
-			const InstanceData*		   instances,
-			uint32_t				   count,
-			cedar::Vec2				   cameraPosition,
-			float					   cameraZoom,
-			float					   pixelsPerMeter,
-			Primitives::IndexRange	   indices
+			const InstancedMeshHandle&	   handle,
+			const InstanceData*			   instances,
+			uint32_t					   count,
+			const Primitives::WorldCamera& camera,
+			Primitives::IndexRange		   indices
 		);
 
 		/// u_bakedAlpha, the alpha the instanced and baked paths multiply in.
 		void setBakedAlpha(float alpha);
 
-		/// Bind the base shader's pipeline in its baked world-space mode (u_instanced = 2) with
+		/// Bind the base shader's pipeline in its baked world-space mode (u_instanced = 2, or 3 for Upright) with
 		/// the camera uniforms and the projection from the setViewport() size, so a
 		/// caller can draw its own world-space VAOs under it until endBakedPass().
-		void beginBakedPass(const Primitives::WorldCamera& camera);
+		void beginBakedPass(const Primitives::WorldCamera& camera, Primitives::BakedVertices vertices);
 		void endBakedPass();
 
 	  private:
@@ -660,7 +656,7 @@ namespace cedar { // NOLINT(readability-identifier-naming)
 		void submitPending();
 
 		// The uniforms an instanced draw under the camera reads, from the batch's.
-		backend::DrawUniforms worldUniforms(cedar::Vec2 cameraPosition, float cameraZoom, float pixelsPerMeter) const;
+		backend::DrawUniforms worldUniforms(const Primitives::WorldCamera& camera) const;
 
 		// flush()'s upload when it holds masks: the plan's quads, then each layer's triangles and
 		// each mask's cover quad; the instance each layer's triangles start at, by maskLayers

@@ -2,10 +2,11 @@
 
 // Base shader - unified vertex shader for shapes, text, and instanced entities
 //
-// Three rendering modes (controlled by u_instanced uniform):
+// Four rendering modes (controlled by u_instanced uniform):
 //   0 = Batched path: one instance a quad, its six vertices from gl_VertexID
 //   1 = GPU instancing path: local mesh positions + per-instance transforms
 //   2 = Baked world-space path: pre-transformed world positions → screen space
+//   3 = The same, each vertex upright on a base point of its own
 
 // Per vertex, for the instanced and baked paths
 layout(location = 0) in vec2 a_position; // local mesh position, or world position when baked
@@ -29,6 +30,9 @@ layout(location = 12) in uvec4 a_mode;	  // mode, texture slot (a rect's fill ho
 #include "includes/uniforms.glsl"
 #include "hooks.glsl"
 #include "includes/instancing.glsl"
+
+// Per vertex, for the upright baked path alone
+layout(location = 14) in vec2 a_fromBase; // the vertex's offset from its base point, world units
 
 out vec2		 v_local;	 // rect, shadow and stroke: from the box's centre; arc: turned so its middle is +x
 out vec2		 v_texCoord; // image and text
@@ -103,6 +107,12 @@ void main() {
 	if (u_instanced == 2) {
 		// Already in world space and tinted on the CPU
 		gl_Position = u_projection * u_transform * vec4(worldToScreen(a_position), 0.0, 1.0);
+		v_fill = a_color;
+		v_mode = uvec3(kModeInstanced, 0u, 0u);
+		return;
+	}
+	if (u_instanced == 3) {
+		gl_Position = u_projection * u_transform * vec4(uprightToScreen(a_position, a_fromBase), 0.0, 1.0);
 		v_fill = a_color;
 		v_mode = uvec3(kModeInstanced, 0u, 0u);
 		return;
