@@ -140,10 +140,14 @@ Halves round a component below 1 unit by up to 0.00024 and one below 4 by up to 
 a vertex is out by 0.0007 and 0.0028 units at the worst turn.
 
 With no turn and no bend the pixels are those of the same mesh drawn `Flat`, to the bit,
-whatever the offsets hold. An array that leaves attribute 14 off reads zero offsets there
-(GL's current value, unless the caller has set another), so it can be drawn in the same
-pass and lies flat. A `Flat` pass never reads the attribute, and an array without it is as
-large and runs the same steps as before.
+whatever the offsets hold.
+
+Every array drawn in an `Upright` pass has attribute 14 enabled. One without it reads GL's
+current value there, which is undefined once an array that had it has been drawn, and
+cedar can't check: the draws are the caller's. A vertex that should turn with the ground
+carries a zero offset and is placed as `Flat` places it, so one mesh can hold both. Draw an
+array that has no offsets in a `Flat` pass, which never reads the attribute; such an
+array is as large and runs the same steps as before.
 
 A mask's mesh layers and elements have no base points. They draw uploaded meshes as
 instances, one a mesh, and what they mask with is ground; a mask of upright things would

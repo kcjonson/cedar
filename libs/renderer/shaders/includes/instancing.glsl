@@ -16,8 +16,8 @@ layout(location = 7) in vec4 a_instanceData2;
 // (uniforms.glsl), and the hook chain is in hooks.glsl; base.vert includes both first.
 
 /// The product of two complex numbers, x + iy
-vec2 complexProduct(vec2 a, vec2 b) {
-    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+vec2 complexProduct(vec2 left, vec2 right) {
+    return vec2(left.x * right.x - left.y * right.y, left.x * right.y + left.y * right.x);
 }
 
 /// Transform world-space vertex to screen space: the last step of every world draw, and the

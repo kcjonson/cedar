@@ -603,7 +603,7 @@ namespace cedar {
 		}
 	}
 
-	TEST_F(WorldCameraDrawTest, BasesChangeNoPixelWithoutATurnOrABendNorWhereAnArrayHasNone) {
+	TEST_F(WorldCameraDrawTest, BasesChangeNoPixelWithoutATurnOrABendNorWhereOffsetsAreZeroNorInAFlatPass) {
 		// Triangles at places and offsets that neither floats nor halves hold exactly, each vertex on
 		// a base of its own, so one placed a hair off would move an edge across some pixel's centre;
 		// thin enough to see through, so an edge shows where others cover it.
@@ -629,12 +629,13 @@ namespace cedar {
 			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Upright, fromBase); });
 			EXPECT_TRUE(pixels == flat) << "zoom " << camera.zoom;
 		}
+		const std::vector<cedar::Vec2> onBase(mesh.vertices.size(), cedar::Vec2(0.0F, 0.0F));
 		for (WorldCamera camera : cameras()) {
 			camera.position = place;
 			render([&] { drawBaked(mesh, camera, thin); });
 			const std::vector<uint8_t> flat = pixels;
-			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Upright); });
-			EXPECT_TRUE(pixels == flat) << "an array without the attribute, " << name(camera, Path::Baked);
+			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Upright, onBase); });
+			EXPECT_TRUE(pixels == flat) << "zero offsets, " << name(camera, Path::Baked);
 			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Flat, fromBase); });
 			EXPECT_TRUE(pixels == flat) << "a flat pass over an array with it, " << name(camera, Path::Baked);
 		}

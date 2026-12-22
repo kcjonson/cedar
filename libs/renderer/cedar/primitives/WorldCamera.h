@@ -30,7 +30,8 @@ namespace cedar::Primitives { // NOLINT(readability-identifier-naming)
 	enum class BakedVertices : uint8_t {
 		Flat,	 // each is a world point, and turns and bends with the world
 		Upright, // attribute 14, a vec2, is its offset from a base point: the base is the world point, and the
-				 // offset is only scaled. An array without the attribute reads 0 and is drawn as Flat.
+				 // offset is only scaled. Every array drawn in the pass has it enabled; a vertex that should
+				 // turn with the world has a zero offset.
 	};
 
 } // namespace cedar::Primitives
