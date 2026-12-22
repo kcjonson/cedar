@@ -298,7 +298,7 @@ namespace cedar::backend::gl {
 		EXPECT_EQ(binding, static_cast<GLint>(GLBackend::kUniformBinding));
 		GLint members = 0;
 		glGetActiveUniformBlockiv(program, block, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, &members);
-		EXPECT_EQ(members, 12);
+		EXPECT_EQ(members, 14);
 
 		// Every member where std140 puts it, which is where the C++ struct has it.
 		const std::pair<const char*, size_t> offsets[] = {
@@ -313,6 +313,8 @@ namespace cedar::backend::gl {
 			{"u_pixelRatio", offsetof(DrawUniforms, pixelRatio)},
 			{"u_instanced", offsetof(DrawUniforms, instanced)},
 			{"u_coverageDepth", offsetof(DrawUniforms, coverageDepth)},
+			{"u_cameraTurn", offsetof(DrawUniforms, cameraTurn)},
+			{"u_cameraBend", offsetof(DrawUniforms, cameraBend)},
 			{"u_straightOutput", offsetof(DrawUniforms, straightOutput)},
 		};
 		for (const auto& [member, offset] : offsets) {
