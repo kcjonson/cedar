@@ -147,7 +147,7 @@ the viewport's centre. So:
   `DrawUniforms` is the turn's (cos, sin), `(1, 0)` for none: up the screen is
   `vec2(-u_cameraTurn.y, -u_cameraTurn.x)` in the world and rightward is
   `vec2(u_cameraTurn.x, -u_cameraTurn.y)`. A bend turns the ground a little more away from
-  the camera's centre, by `2 * length(u_cameraBend) * distance` radians at most.
+  the camera's centre, by `asin(2 * length(u_cameraBend) * distance)` at most.
 - An `instanceLocal` hook is before the instance's rotation as well, so a direction on the
   screen is turned back by both.
 

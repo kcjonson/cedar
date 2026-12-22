@@ -469,10 +469,10 @@ namespace cedar { // NOLINT(readability-identifier-naming)
 		/// u_bakedAlpha, the alpha the instanced and baked paths multiply in.
 		void setBakedAlpha(float alpha);
 
-		/// Bind the base shader's pipeline in its baked world-space mode (u_instanced = 2) with
+		/// Bind the base shader's pipeline in its baked world-space mode (u_instanced = 2, or 3 for Upright) with
 		/// the camera uniforms and the projection from the setViewport() size, so a
 		/// caller can draw its own world-space VAOs under it until endBakedPass().
-		void beginBakedPass(const Primitives::WorldCamera& camera);
+		void beginBakedPass(const Primitives::WorldCamera& camera, Primitives::BakedVertices vertices);
 		void endBakedPass();
 
 	  private:

@@ -1139,9 +1139,9 @@ namespace cedar::Primitives {
 		setHookUniforms(hook, bytes);
 	}
 
-	void beginBakedPass(const WorldCamera& camera) {
+	void beginBakedPass(const WorldCamera& camera, BakedVertices vertices) {
 		if (g_batchRenderer != nullptr) {
-			g_batchRenderer->beginBakedPass(camera);
+			g_batchRenderer->beginBakedPass(camera, vertices);
 		}
 	}
 

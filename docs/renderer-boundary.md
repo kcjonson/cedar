@@ -103,7 +103,7 @@ namespace Primitives {
 	void drawInstanced(const InstancedMeshHandle&, const InstanceData* instances, uint32_t count, const WorldCamera&, IndexRange indices = {}); // the range came later, for a game drawing part of a mesh's index buffer; the default is every index
 	void setHookUniforms(const backend::HookUniformBlock&, std::span<const std::byte>); // a hook's uniform block; this sketch had a setter for worldsim's grass deform until it became a hook (decision 4)
 	void setBakedAlpha(float alpha); // u_bakedAlpha, also between baked draws
-	void beginBakedPass(const WorldCamera&); // the base shader in mode 2, camera uniforms, projection from the setViewport size as today
+	void beginBakedPass(const WorldCamera&, BakedVertices = BakedVertices::Flat); // the base shader in mode 2, camera uniforms, projection from the setViewport size as today
 	void endBakedPass(); // around BakedChunkRenderer's own VAO draws; stays until a world mesh API exists
 }
 }
@@ -224,7 +224,7 @@ from offset 0, and the GL backend respecifies with `glBufferData(nullptr)`
 would need `glFenceSync` to know when a region is free, or would have to be big
 enough never to lap the GPU, and a flush's size is unbounded; the orphan is what
 the old per-flush `glBufferData` already was, and needs no base vertex. The
-uniforms are a ring, 512 slots of 176 bytes (208 before the grass deform left)
+uniforms are a ring, 512 slots of 208 bytes
 rounded up to `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`, written with
 `glBufferSubData` and bound with `glBindBufferRange`, orphaned when full, and
 each hook block has a ring of its own the same way. No slot is written twice between

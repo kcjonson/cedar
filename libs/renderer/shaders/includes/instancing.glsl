@@ -15,26 +15,41 @@ layout(location = 7) in vec4 a_instanceData2;
 // The camera and viewport uniforms it reads are in the DrawUniforms block
 // (uniforms.glsl), and the hook chain is in hooks.glsl; base.vert includes both first.
 
+/// The product of two complex numbers, x + iy
+vec2 complexProduct(vec2 a, vec2 b) {
+    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
 /// Transform world-space vertex to screen space: the last step of every world draw, and the
-/// whole of a baked one's (u_instanced == 2), whose vertices are pre-transformed.
+/// whole of a baked one's (u_instanced == 2 or 3), whose vertices are pre-transformed.
 /// The offset from the camera as a complex number, x + iy: bent, turned, then scaled
 /// (docs/world-camera.md). With no turn and no bend each step gives back what it was given.
-/// @param worldPos Vertex position in world space (meters)
+/// @param worldPos Vertex position in world space
 /// @return Screen-space position
 vec2 worldToScreen(vec2 worldPos) {
     vec2 offset = worldPos - u_cameraPosition;
     vec2 square = vec2(offset.x * offset.x - offset.y * offset.y, 2.0 * offset.x * offset.y);
-    vec2 bent = offset + vec2(
-        u_cameraBend.x * square.x - u_cameraBend.y * square.y,
-        u_cameraBend.x * square.y + u_cameraBend.y * square.x
-    );
-    vec2 turned = vec2(
-        u_cameraTurn.x * bent.x - u_cameraTurn.y * bent.y,
-        u_cameraTurn.y * bent.x + u_cameraTurn.x * bent.y
-    );
+    vec2 bent = offset + complexProduct(u_cameraBend, square);
+    vec2 turned = complexProduct(u_cameraTurn, bent);
     // Screen center is viewport center, camera position is world center
     float viewScale = u_pixelsPerMeter * u_cameraZoom;
     return turned * viewScale + u_viewportSize * 0.5;
+}
+
+/// A baked vertex that stands on a base point (u_instanced == 3): the base placed by the
+/// camera, and the vertex's offset from it only scaled. Written as the vertex's own place
+/// with what the bend and the turn did to the offset taken out, not as the base's place
+/// plus the offset, so that with neither the difference is 0 and the vertex is where
+/// worldToScreen puts it, to the bit.
+/// @param worldPos Vertex position in world space
+/// @param fromBase The vertex's offset from its base, in world space
+/// @return Screen-space position
+vec2 uprightToScreen(vec2 worldPos, vec2 fromBase) {
+    vec2 offset = worldPos - u_cameraPosition;
+    // offset^2 less the base's offset squared is fromBase * (2 * offset - fromBase)
+    vec2 bent = fromBase + complexProduct(u_cameraBend, complexProduct(fromBase, 2.0 * offset - fromBase));
+    vec2 correction = fromBase - complexProduct(u_cameraTurn, bent);
+    return worldToScreen(worldPos) + correction * (u_pixelsPerMeter * u_cameraZoom);
 }
 
 /// Transform a local mesh vertex to screen space using instance data, running the

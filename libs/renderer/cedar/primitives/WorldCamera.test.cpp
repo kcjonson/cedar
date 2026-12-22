@@ -14,6 +14,7 @@
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <glm/gtc/packing.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -31,6 +32,7 @@
 
 namespace cedar {
 
+	using Primitives::BakedVertices;
 	using Primitives::MaskElement;
 	using Primitives::MaskImage;
 	using Primitives::MaskLayer;
@@ -107,6 +109,17 @@ namespace cedar {
 			EXPECT_EQ(writes[index].cameraTurn, cedar::Vec2(std::cos(0.5F), std::sin(0.5F)));
 			EXPECT_EQ(writes[index].cameraBend, cedar::Vec2(0.25F, -0.125F));
 		}
+	}
+
+	TEST_F(WorldCameraUniformsTest, ABakedPassIsFlatUnlessItsVerticesAreSaidToBeUpright) {
+		Primitives::beginBakedPass({});
+		Primitives::endBakedPass();
+		Primitives::beginBakedPass({}, BakedVertices::Upright);
+		Primitives::endBakedPass();
+		const std::vector<backend::DrawUniforms>& writes = gpu->uniformWrites();
+		ASSERT_EQ(writes.size(), 2U);
+		EXPECT_EQ(writes[0].instanced, 2);
+		EXPECT_EQ(writes[1].instanced, 3);
 	}
 
 	TEST_F(WorldCameraUniformsTest, MasksThatDifferOnlyInTheTurnOrTheBendAreBuiltApart) {
@@ -208,17 +221,24 @@ namespace cedar {
 			Primitives::flush();
 		}
 
-		// The mesh in vertex arrays of the test's own, under the baked pass.
-		static void drawBaked(const cedar::TessellatedMesh& mesh, const WorldCamera& camera, const cedar::Color& color) {
+		// The mesh in vertex arrays of the test's own, under the baked pass. `fromBase` is each
+		// vertex's offset from its base point, as two halves; without it the array has no such attribute.
+		static void drawBaked(
+			const cedar::TessellatedMesh& mesh,
+			const WorldCamera&			  camera,
+			const cedar::Color&			  color,
+			BakedVertices				  baked = BakedVertices::Flat,
+			std::span<const cedar::Vec2>  fromBase = {}
+		) {
 			std::vector<InstancedMeshVertex> vertices;
 			vertices.reserve(mesh.vertices.size());
 			for (const cedar::Vec2& position : mesh.vertices) {
 				vertices.push_back({.position = position, .color = color});
 			}
 			GLuint				  vertexArray = 0;
-			std::array<GLuint, 2> buffers{};
+			std::array<GLuint, 3> buffers{};
 			glGenVertexArrays(1, &vertexArray);
-			glGenBuffers(2, buffers.data());
+			glGenBuffers(3, buffers.data());
 			glBindVertexArray(vertexArray);
 			glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
 			glBufferData(
@@ -244,14 +264,25 @@ namespace cedar {
 			};
 			attribute(0, 2, offsetof(InstancedMeshVertex, position));
 			attribute(2, 4, offsetof(InstancedMeshVertex, color));
+			if (!fromBase.empty()) {
+				std::vector<uint32_t> halves;
+				halves.reserve(fromBase.size());
+				for (const cedar::Vec2& offset : fromBase) {
+					halves.push_back(glm::packHalf2x16(offset));
+				}
+				glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
+				glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(halves.size() * sizeof(uint32_t)), halves.data(), GL_STATIC_DRAW);
+				glEnableVertexAttribArray(14);
+				glVertexAttribPointer(14, 2, GL_HALF_FLOAT, GL_FALSE, sizeof(uint32_t), nullptr);
+			}
 
 			Primitives::flush();
-			Primitives::beginBakedPass(camera);
+			Primitives::beginBakedPass(camera, baked);
 			glBindVertexArray(vertexArray);
 			glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_SHORT, nullptr);
 			glBindVertexArray(0);
 			Primitives::endBakedPass();
-			glDeleteBuffers(2, buffers.data());
+			glDeleteBuffers(3, buffers.data());
 			glDeleteVertexArrays(1, &vertexArray);
 		}
 
@@ -534,6 +565,78 @@ namespace cedar {
 				}
 			}
 			EXPECT_EQ(wrong, 0) << name(camera, Path::Instanced);
+		}
+	}
+
+	TEST_F(WorldCameraDrawTest, ABakedMeshOfManyThingsStandsEachUprightOnItsOwnBase) {
+		// Three posts 4 units wide and 20 tall in one mesh, 8 by 40 pixels on the screen whatever
+		// the camera, each standing on where the camera puts its base.
+		constexpr std::array<cedar::Vec2, 3> kBases = {{{22.0F, 14.0F}, {-25.0F, 20.0F}, {-4.0F, -24.0F}}};
+		constexpr std::array<cedar::Vec2, 4> kPost = {{{-2.0F, -20.0F}, {2.0F, -20.0F}, {2.0F, 0.0F}, {-2.0F, 0.0F}}};
+		cedar::TessellatedMesh				 posts;
+		std::vector<cedar::Vec2>			 fromBase;
+		for (const cedar::Vec2& base : kBases) {
+			const auto first = static_cast<uint16_t>(posts.vertices.size());
+			for (const cedar::Vec2& corner : kPost) {
+				posts.vertices.push_back(camera(0.0F).position + base + corner);
+				fromBase.push_back(corner);
+			}
+			for (const uint16_t index : {0, 1, 2, 0, 2, 3}) {
+				posts.indices.push_back(static_cast<uint16_t>(first + index));
+			}
+		}
+		for (const WorldCamera& camera : cameras()) {
+			render([&] { drawBaked(posts, camera, cedar::Color::white(), BakedVertices::Upright, fromBase); });
+			int wrong = 0;
+			for (int y = 0; y < kSize; ++y) {
+				for (int x = 0; x < kSize; ++x) {
+					float outside = static_cast<float>(kSize); // of the nearest post
+					for (const cedar::Vec2& base : kBases) {
+						const cedar::Vec2 from = cedar::Vec2(static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F) -
+												 onScreen(camera, camera.position + base);
+						outside = std::min(outside, std::max({std::abs(from.x) - 4.0F, -40.0F - from.y, from.y}));
+					}
+					wrong += std::abs(outside) > 0.02F && lit(x, y) != (outside < 0.0F) ? 1 : 0;
+				}
+			}
+			EXPECT_EQ(wrong, 0) << name(camera, Path::Baked);
+		}
+	}
+
+	TEST_F(WorldCameraDrawTest, BasesChangeNoPixelWithoutATurnOrABendNorWhereAnArrayHasNone) {
+		// Triangles at places and offsets that neither floats nor halves hold exactly, each vertex on
+		// a base of its own, so one placed a hair off would move an edge across some pixel's centre;
+		// thin enough to see through, so an edge shows where others cover it.
+		const cedar::Color		 thin(1.0F, 1.0F, 1.0F, 0.1F);
+		const cedar::Vec2		 place(411.3F, -377.7F);
+		cedar::TessellatedMesh	 mesh;
+		std::vector<cedar::Vec2> fromBase;
+		for (uint16_t index = 0; index < 240; ++index) {
+			const auto value = static_cast<float>(index);
+			mesh.vertices.push_back(place + cedar::Vec2(std::sin(value * 12.9898F), std::sin(value * 78.233F)) * 58.37F);
+			mesh.indices.push_back(index);
+			fromBase.push_back(cedar::Vec2(std::sin(value * 4.1414F), std::sin(value * 39.425F)) * 3.71F);
+		}
+		std::vector<WorldCamera> plain;
+		for (int step = 0; step < 20; ++step) {
+			const float part = static_cast<float>(step) / 7.0F;
+			plain.push_back({.position = place + cedar::Vec2(part, -part), .zoom = 0.31F + (part * 0.1F), .pixelsPerMeter = 4.7F});
+		}
+		for (const WorldCamera& camera : plain) {
+			render([&] { drawBaked(mesh, camera, thin); });
+			const std::vector<uint8_t> flat = pixels;
+			ASSERT_GT(litCount(), 1000);
+			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Upright, fromBase); });
+			EXPECT_TRUE(pixels == flat) << "zoom " << camera.zoom;
+		}
+		for (WorldCamera camera : cameras()) {
+			camera.position = place;
+			render([&] { drawBaked(mesh, camera, thin); });
+			const std::vector<uint8_t> flat = pixels;
+			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Upright); });
+			EXPECT_TRUE(pixels == flat) << "an array without the attribute, " << name(camera, Path::Baked);
+			render([&] { drawBaked(mesh, camera, thin, BakedVertices::Flat, fromBase); });
+			EXPECT_TRUE(pixels == flat) << "a flat pass over an array with it, " << name(camera, Path::Baked);
 		}
 	}
 

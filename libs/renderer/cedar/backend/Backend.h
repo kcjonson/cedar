@@ -195,7 +195,7 @@ namespace cedar::backend {
 		float		bakedAlpha = 1.0F;	   // multiplies instanced and baked draws
 		float		viewportHeight = 0.0F; // framebuffer pixels, for the clip test's y flip
 		float		pixelRatio = 0.0F;	   // framebuffer pixels per logical pixel
-		int32_t		instanced = 0;		   // 0 batched, 1 instanced, 2 baked world space
+		int32_t		instanced = 0;		   // 0 batched, 1 instanced, 2 baked world space, 3 baked and upright
 		// A partial-coverage mask's value as depth: with a span, a vertex's depth is base plus
 		// its colour's alpha times span; with none, every vertex is at depth 0 in clip space.
 		cedar::Vec2 coverageDepth{0.0F, 0.0F}; // (base, span), window depth

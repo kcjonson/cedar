@@ -32,7 +32,10 @@ screen = viewport / 2 + zoom * pixelsPerMeter * e^(i turn) * (offset + bend * of
 - **Size is `zoom`'s.** Neither term holds a scale. What is drawn a little larger or
   smaller than its neighbour takes a `zoom` of its own.
 
-Both are zero unless set, and then every step gives back what it was given: a point is
+Every field is finite, and `turn` within plus or minus pi: a float holds a larger angle
+more coarsely, so one that adds up over time is brought back into that range by the caller.
+
+Both terms are zero unless set, and then every step gives back what it was given: a point is
 its offset, scaled, to the bit. A draw with neither pays a few vertex instructions, no
 branch and nothing a pixel.
 
@@ -45,7 +48,8 @@ coordinates and are drawn with a camera of its own.
 Take the sheet the view is centred on as it is. For the other, let `f` be the map from
 it to the first, `z` the camera's point on it, and `f'` and `f''` the map's derivatives
 there. When `f` is conformal (it keeps shapes, as a Mercator or a stereographic map
-does), a derivative is a complex number, and the other sheet's camera is:
+does) and both sheets' axes have the same handedness, a derivative is a complex number, and
+the other sheet's camera is:
 
 | field | value |
 |---|---|
@@ -53,6 +57,9 @@ does), a derivative is a complex number, and the other sheet's camera is:
 | `zoom` | the first camera's, times `abs(f'(z))` |
 | `turn` | the first camera's, plus `arg(f'(z))` |
 | `bend` | `f''(z) / (2 f'(z))` |
+
+A map between axes of opposite handedness is a mirror image: it has no complex derivative,
+and no camera here draws it. Flip one sheet's y first.
 
 `z` is the view's centre on the other sheet even where that sheet has nothing drawn, or
 stops short of it.
@@ -103,13 +110,41 @@ should stand up the screen, or be lit from one side of it, is the caller's to tu
   upright on it. Under a bend the ground at `offset` is also turned by
   `arg(1 + 2 * bend * offset)` and sized by `abs(1 + 2 * bend * offset)`; subtract the
   one and divide by the other to take those out too.
-- **A mesh of many things**, each with its own foot, under the baked pass or in a mask:
-  the camera has one turn for the whole mesh, the baked pass runs no hook, and its
-  vertices carry a position and a colour alone, so the shader can't turn each back about its
-  foot. Draw them as instances, or build the mesh for the turn, each thing turned
-  back about its own foot, and build it again when the turn has moved.
+- **A mesh of many things**, each with its own foot, in the caller's own vertex arrays: give
+  each vertex its foot, below.
 - **Order.** Things sorted by how far down the screen they stand sort by the world's y
   only at no turn.
 - **A vertex hook** that moves things up the screen, or along it, works out those
   directions from the turn ([shader-hooks.md](shader-hooks.md), "World positions and the
   camera").
+
+### A mesh of many things
+
+`beginBakedPass(camera, BakedVertices::Upright)` draws vertices that each stand on a base
+point. The base goes through the camera as any world point does, and the vertex's offset
+from it is only scaled, by `zoom * pixelsPerMeter`: not turned, bent, or sized by the bend.
+One mesh is right at every turn.
+
+The array's attribute 0 is still the vertex's position in the world, as if there were no
+turn. Attribute 14, a `vec2`, is its offset from the base, `position - base` in world
+units, in whatever format the caller stores it. Two halves are 4 bytes:
+
+```cpp
+glEnableVertexAttribArray(14);
+glVertexAttribPointer(14, 2, GL_HALF_FLOAT, GL_FALSE, stride, offset); // glm::packHalf2x16(position - base)
+```
+
+The attribute's rounding shows only as far as the view is turned: an error `e` in it
+moves the vertex by `2 * sin(turn / 2) * e`, twice `e` at a half turn and nothing at none.
+Halves round a component below 1 unit by up to 0.00024 and one below 4 by up to 0.001, so
+a vertex is out by 0.0007 and 0.0028 units at the worst turn.
+
+With no turn and no bend the pixels are those of the same mesh drawn `Flat`, to the bit,
+whatever the offsets hold. An array that leaves attribute 14 off reads zero offsets there
+(GL's current value, unless the caller has set another), so it can be drawn in the same
+pass and lies flat. A `Flat` pass never reads the attribute, and an array without it is as
+large and runs the same steps as before.
+
+A mask's mesh layers and elements have no base points. They draw uploaded meshes as
+instances, one a mesh, and what they mask with is ground; a mask of upright things would
+need them.

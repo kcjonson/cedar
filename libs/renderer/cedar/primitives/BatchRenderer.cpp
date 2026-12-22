@@ -1867,7 +1867,7 @@ namespace cedar {
 		}
 	}
 
-	void BatchRenderer::beginBakedPass(const Primitives::WorldCamera& camera) {
+	void BatchRenderer::beginBakedPass(const Primitives::WorldCamera& camera, Primitives::BakedVertices vertices) {
 		// Projection and viewport size from the setViewport() dimensions, which the
 		// caller sets from the same logical size it baked and culled with.
 		const float width = static_cast<float>(viewportWidth);
@@ -1875,8 +1875,7 @@ namespace cedar {
 		uniforms.projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
 		uniforms.transform = cedar::Mat4(1.0F);
 
-		// Baked world-space mode (u_instanced = 2)
-		uniforms.instanced = 2;
+		uniforms.instanced = vertices == Primitives::BakedVertices::Upright ? 3 : 2;
 		setCamera(uniforms, camera);
 		uniforms.viewportSize = cedar::Vec2(width, height);
 		uniforms.bakedAlpha = 1.0F;
