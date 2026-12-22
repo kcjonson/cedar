@@ -62,8 +62,6 @@ namespace cedar::backend::gl {
 			{"u_pixelRatio", offsetof(DrawUniforms, pixelRatio)},
 			{"u_instanced", offsetof(DrawUniforms, instanced)},
 			{"u_coverageDepth", offsetof(DrawUniforms, coverageDepth)},
-			{"u_cameraTurn", offsetof(DrawUniforms, cameraTurn)},
-			{"u_cameraBend", offsetof(DrawUniforms, cameraBend)},
 			{"u_straightOutput", offsetof(DrawUniforms, straightOutput)},
 		};
 

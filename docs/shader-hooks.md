@@ -131,26 +131,6 @@ the names), each taking the previous one's result. With no vertex hooks both ret
 switches itself off from its own uniforms, and a draw that is not its concern
 (worldsim's trees, under its grass hook) passes through untouched.
 
-### World positions and the camera
-
-Both points run before the camera ([world-camera.md](world-camera.md)). In order, an
-instanced vertex goes through `instanceLocal`, the instance's rotation, scale and
-translation, `instanceWorld`, the camera's bend, the camera's turn, and then the zoom and
-the viewport's centre. So:
-
-- Every position a hook is given or returns is in the world's own axes, unbent and
-  unturned, whatever the camera. A hook that parts a mesh round a point takes that point in
-  world units and needs nothing from the turn.
-- What a hook moves is bent and turned with the rest of the world. No point runs after
-  the turn.
-- A direction on the screen has to be brought into the world's axes. `u_cameraTurn` in
-  `DrawUniforms` is the turn's (cos, sin), `(1, 0)` for none: up the screen is
-  `vec2(-u_cameraTurn.y, -u_cameraTurn.x)` in the world and rightward is
-  `vec2(u_cameraTurn.x, -u_cameraTurn.y)`. A bend turns the ground a little more away from
-  the camera's centre, by `asin(2 * length(u_cameraBend) * distance)` at most.
-- An `instanceLocal` hook is before the instance's rotation as well, so a direction on the
-  screen is turned back by both.
-
 ## Uniform blocks
 
 A hook may declare one uniform block, and its uniforms go there: a uniform

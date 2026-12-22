@@ -96,14 +96,14 @@ namespace Primitives {
 	void clear(Color); // PR 1 adds it and migrates no caller; scenes and apps move to it as they are touched (AssetRenderer in PR 2)
 	void invalidateState(); // PR 4: a foreign GL pass that leaves depth test, culling or scissor on, or binds uniform point 0, says so; the renderer never queries state (dual-deck-builder R2.15)
 	void readBackbuffer(std::span<uint8_t> rgba, int& width, int& height); // PR 2: the screenshot route
-	struct WorldCamera { Vec2 position; float zoom = 1.0F; float pixelsPerMeter = 1.0F; float turn = 0.0F; Vec2 bend; }; // from here down: what replaces getBatchRenderer() and getShaderProgram()
+	struct WorldCamera { Vec2 position; float zoom = 1.0F; float pixelsPerMeter = 1.0F; }; // from here down: what replaces getBatchRenderer() and getShaderProgram()
 	void drawGlyphs(const FontRenderer::GlyphQuad* quads, size_t count, float zIndex = 0.0F, BlendMode blend = BlendMode::Alpha); // colour, atlas and the atlas's distance range from each quad; this sketch took a family too, until a caller drew one family's quads with another's atlas (v0.9.0), and PR 3 added the blend
 	InstancedMeshHandle uploadInstancedMesh(const cedar::TessellatedMesh& mesh, uint32_t maxInstances = 10000);
 	void releaseInstancedMesh(InstancedMeshHandle&);
 	void drawInstanced(const InstancedMeshHandle&, const InstanceData* instances, uint32_t count, const WorldCamera&, IndexRange indices = {}); // the range came later, for a game drawing part of a mesh's index buffer; the default is every index
 	void setHookUniforms(const backend::HookUniformBlock&, std::span<const std::byte>); // a hook's uniform block; this sketch had a setter for worldsim's grass deform until it became a hook (decision 4)
 	void setBakedAlpha(float alpha); // u_bakedAlpha, also between baked draws
-	void beginBakedPass(const WorldCamera&, BakedVertices = BakedVertices::Flat); // the base shader in mode 2, camera uniforms, projection from the setViewport size as today
+	void beginBakedPass(const WorldCamera&); // the base shader in mode 2, camera uniforms, projection from the setViewport size as today
 	void endBakedPass(); // around BakedChunkRenderer's own VAO draws; stays until a world mesh API exists
 }
 }
@@ -163,7 +163,7 @@ struct ShaderSource { const char* vertex; const char* fragment; std::span<const 
 struct GeometryDesc { VertexLayout layout; BufferHandle vertices, indices, instances; };
 struct StencilState { bool test; StencilFunction function; uint8_t reference, readMask, writeMask; StencilOperation fail, pass; }; // what a CSS mask's build and test use (masks.md); test off is the fixed state
 struct DrawCall { PipelineHandle pipeline; GeometryHandle geometry; BlendState blend; StencilState stencil; bool writeColour; TextureHandle texture; uint32_t indexOffset; uint32_t indexCount; uint32_t instanceCount; };
-struct DrawUniforms { /* the 14 non-sampler uniforms, the std140 block in shaders/includes/uniforms.glsl: 208 bytes, every offset static_asserted */ };
+struct DrawUniforms { /* the 10 non-sampler uniforms, the std140 block in shaders/includes/uniforms.glsl: 176 bytes (16 and 208 until the grass deform left), every offset static_asserted */ };
 class Backend { // one per context; depth off, cull off, no scissor and no stencil test are fixed state, set at creation, beginFrame and invalidateState
 	virtual void beginFrame() = 0;
 	virtual void endFrame() = 0;
@@ -224,7 +224,7 @@ from offset 0, and the GL backend respecifies with `glBufferData(nullptr)`
 would need `glFenceSync` to know when a region is free, or would have to be big
 enough never to lap the GPU, and a flush's size is unbounded; the orphan is what
 the old per-flush `glBufferData` already was, and needs no base vertex. The
-uniforms are a ring, 512 slots of 208 bytes
+uniforms are a ring, 512 slots of 176 bytes (208 before the grass deform left)
 rounded up to `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`, written with
 `glBufferSubData` and bound with `glBindBufferRange`, orphaned when full, and
 each hook block has a ring of its own the same way. No slot is written twice between

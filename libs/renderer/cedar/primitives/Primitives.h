@@ -534,9 +534,8 @@ namespace cedar { // NOLINT(readability-identifier-naming)
 		// mode with `camera` and the projection from the setViewport() size, blending
 		// on and depth and culling off, as the batch itself draws. Flush pending
 		// batched geometry first if draw order matters. setBakedAlpha() may be called
-		// between draws; endBakedPass() restores it to 1. `vertices` says whether they stand
-		// on base points of their own (WorldCamera.h).
-		void beginBakedPass(const WorldCamera& camera, BakedVertices vertices = BakedVertices::Flat);
+		// between draws; endBakedPass() restores it to 1.
+		void beginBakedPass(const WorldCamera& camera);
 		void endBakedPass();
 
 		// --- State Management ---
