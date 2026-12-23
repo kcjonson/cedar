@@ -49,8 +49,8 @@ namespace cedar::tess {
 		Vertex*	  next{nullptr};   // next vertex in the global list (never null)
 		Vertex*	  prev{nullptr};   // previous vertex (never null)
 		HalfEdge* anEdge{nullptr}; // a half-edge with this origin
-		float	  s{0.0F};		   // sweep-plane coordinates == the 2D position
-		float	  t{0.0F};
+		double	  s{0.0};		   // sweep-plane coordinates == the 2D position
+		double	  t{0.0};
 		int		  pqHandle{0}; // priority-queue handle (sweep), for deletion
 		int		  idx{-1};	   // output index, assigned at triangulation
 	};

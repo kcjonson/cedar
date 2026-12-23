@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -185,6 +186,33 @@ namespace cedar::tess {
 		edgeIntersect(o1, d1, o2, d2, out);
 		EXPECT_NEAR(out.s, 1.0F, 1e-4F);
 		EXPECT_NEAR(out.t, 1.0F, 1e-4F);
+	}
+
+	// v on the edge, then the smallest step to each side of it: edgeEval answers these with rounding noise.
+	TEST(TessPredicates, EdgeSignIsExact) {
+		const Vertex u{.s = 0.1, .t = 0.1};
+		const Vertex w{.s = 98.7, .t = 98.7};
+		for (const double s : {0.3, 1.0 / 3.0, 7.1, 33.3, 91.9}) {
+			EXPECT_EQ(edgeSign(u, Vertex{.s = s, .t = s}, w), 0.0) << s;
+			EXPECT_GT(edgeSign(u, Vertex{.s = s, .t = std::nextafter(s, 100.0)}, w), 0.0) << s;
+			EXPECT_LT(edgeSign(u, Vertex{.s = s, .t = std::nextafter(s, 0.0)}, w), 0.0) << s;
+		}
+	}
+
+	// Two edges a few rounding steps apart cross somewhere along their shared length, and wherever the
+	// crossing is put it has to be on them: s and t found apart from each other land far off both.
+	TEST(TessPredicates, EdgeIntersectStaysOnNearlyCoincidentEdges) {
+		const Vertex o1{.s = 0.1, .t = 0.1};
+		const Vertex d1{.s = 98.7, .t = 98.7};
+		for (const double s : {0.3, 1.0 / 3.0, 7.1, 33.3}) {
+			const Vertex o2{.s = s, .t = std::nextafter(s, 100.0)};
+			const Vertex d2{.s = 131.3, .t = std::nextafter(131.3, 0.0)};
+			Vertex		 out{};
+			edgeIntersect(o1, d1, o2, d2, out);
+			EXPECT_NEAR(out.s, out.t, 1e-12) << s;
+			EXPECT_GE(out.s, o2.s) << s;
+			EXPECT_LE(out.s, d1.s) << s;
+		}
 	}
 
 } // namespace cedar::tess

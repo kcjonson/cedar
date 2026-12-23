@@ -85,7 +85,9 @@ namespace cedar {
 	/// half the stroke width from it (joins are bevelled, so there are no miter spikes); nothing comes
 	/// out non-finite. A caller drawing onto such faces skips the art below a minimum projected width
 	/// and clips what it draws to the face. Geometry that would take the mesh past 65,535 vertices
-	/// (16-bit indices) is dropped, the fill or one subpath's stroke whole, with a warning.
+	/// (16-bit indices) is dropped, the fill or one subpath's stroke whole, with a warning. So is a
+	/// shape with a point that is infinite or NaN, as drawn or once transformed, and a stroke whose
+	/// width is.
 	void appendShapeMesh(const LoadedSVGShape& shape, TessellatedMesh& outMesh, const ShapeMeshArgs& args = {});
 
 } // namespace cedar

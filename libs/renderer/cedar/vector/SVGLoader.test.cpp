@@ -13,6 +13,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -587,5 +588,86 @@ TEST(SVGLoaderTest, GeometryPastTheVertexLimitIsDroppedUnderATransform) {
 		EXPECT_EQ(mesh.colors.size(), 65534U);
 		EXPECT_TRUE(mesh.indices.empty());
 		EXPECT_TRUE(mesh.parts.empty());
+	}
+}
+
+// Finite as drawn (a rect 1e10 wide in a viewBox 1e-37 across), infinite once scaled onto a 1 m face. The
+// shape is dropped with whatever else the mesh holds left alone, under either vector effect. A scale that keeps
+// it finite draws it.
+TEST(SVGLoaderTest, AShapeTheTransformMakesInfiniteIsDropped) {
+	const std::string				   svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1e-37 1e-37">
+  <rect width="1e10" height="1e10" fill="#ff0000" stroke="#000000" stroke-width="1"/>
+</svg>)";
+	std::vector<cedar::LoadedSVGShape> shapes;
+	ASSERT_TRUE(cedar::loadSVG(std::as_bytes(std::span(svg)), 0.5F, shapes));
+	ASSERT_EQ(shapes.size(), 1U);
+	ASSERT_TRUE(shapes[0].hasFill && shapes[0].hasStroke);
+
+	for (const cedar::VectorEffect effect : {cedar::VectorEffect::None, cedar::VectorEffect::NonScalingStroke}) {
+		cedar::TessellatedMesh mesh;
+		cedar::appendShapeMesh(strokeShape({{0.0F, 0.0F}, {10.0F, 0.0F}}, /*closed=*/false, 2.0F), mesh);
+		const cedar::TessellatedMesh before = mesh;
+		cedar::appendShapeMesh(shapes[0], mesh, {.transform = {.a = 1e37F, .d = 1e37F}, .vectorEffect = effect});
+		expectSameMesh(mesh, before);
+		EXPECT_EQ(mesh.parts.size(), before.parts.size());
+
+		cedar::appendShapeMesh(shapes[0], mesh, {.transform = {.a = 1e27F, .d = 1e27F}, .vectorEffect = effect});
+		EXPECT_GT(mesh.vertices.size(), before.vertices.size());
+		EXPECT_TRUE(allFinite(mesh));
+	}
+}
+
+// A non-finite point or transform drops the shape; a non-finite stroke width drops only the stroke.
+TEST(SVGLoaderTest, NonFiniteShapesAreDropped) {
+	const cedar::LoadedSVGShape shape = squareWithHole(linearGradient());
+	cedar::LoadedSVGShape		fillOnly = shape;
+	fillOnly.hasStroke = false;
+	cedar::TessellatedMesh fill;
+	cedar::appendShapeMesh(fillOnly, fill);
+	ASSERT_GT(fill.vertices.size(), 0U);
+
+	constexpr float kInfinity = std::numeric_limits<float>::infinity();
+	for (const float value : {kInfinity, -kInfinity, std::numeric_limits<float>::quiet_NaN()}) {
+		SCOPED_TRACE(value);
+		for (const cedar::VectorEffect effect : {cedar::VectorEffect::None, cedar::VectorEffect::NonScalingStroke}) {
+			for (cedar::LoadedSVGShape broken : {shape, strokeShape({{0.0F, 0.0F}, {10.0F, 0.0F}}, /*closed=*/false, 2.0F)}) {
+				broken.paths.back().vertices.back().y = value;
+				cedar::TessellatedMesh mesh;
+				cedar::appendShapeMesh(broken, mesh, {.vectorEffect = effect});
+				EXPECT_TRUE(mesh.vertices.empty() && mesh.indices.empty() && mesh.colors.empty() && mesh.parts.empty());
+			}
+			for (const auto member : {&AffineTransform2D::a, &AffineTransform2D::d, &AffineTransform2D::e}) {
+				AffineTransform2D transform;
+				transform.*member = value;
+				cedar::TessellatedMesh mesh;
+				cedar::appendShapeMesh(shape, mesh, {.transform = transform, .vectorEffect = effect});
+				EXPECT_TRUE(mesh.vertices.empty() && mesh.indices.empty() && mesh.colors.empty() && mesh.parts.empty());
+			}
+			cedar::LoadedSVGShape wide = shape;
+			wide.strokeWidth = value;
+			cedar::TessellatedMesh mesh;
+			cedar::appendShapeMesh(wide, mesh, {.vectorEffect = effect});
+			expectSameMesh(mesh, fill);
+		}
+	}
+}
+
+// A gradient transform with no finite answer still gives one of the gradient's colours.
+TEST(SVGLoaderTest, ANonFiniteGradientTransformGivesFiniteColours) {
+	constexpr float kInfinity = std::numeric_limits<float>::infinity();
+	for (const float value : {kInfinity, -kInfinity, std::numeric_limits<float>::quiet_NaN()}) {
+		for (cedar::GradientFill gradient : {linearGradient(), radialGradient()}) {
+			for (int spread = 0; spread < 3; ++spread) {
+				for (float& element : gradient.xform) {
+					const float finite = std::exchange(element, value);
+					gradient.spread = spread;
+					cedar::TessellatedMesh mesh;
+					cedar::appendShapeMesh(squareWithHole(gradient), mesh);
+					EXPECT_FALSE(mesh.vertices.empty());
+					EXPECT_TRUE(allFinite(mesh)) << value << " spread " << spread;
+					element = finite;
+				}
+			}
+		}
 	}
 }

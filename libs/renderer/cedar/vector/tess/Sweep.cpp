@@ -21,7 +21,7 @@ namespace cedar::tess {
 		}
 	} // namespace
 
-	Sweep::Sweep(Mesh& tessMesh, WindingRule rule, const float boundsMin[2], const float boundsMax[2])
+	Sweep::Sweep(Mesh& tessMesh, WindingRule rule, const double boundsMin[2], const double boundsMax[2])
 		: mesh(tessMesh),
 		  windingRule(rule) {
 		bmin[0] = boundsMin[0];
@@ -44,18 +44,17 @@ namespace cedar::tess {
 		if (e1->dst() == event) {
 			if (e2->dst() == event) {
 				if (vertLeq(*e1->org, *e2->org)) {
-					return edgeSign(*e2->dst(), *e1->org, *e2->org) <= 0.0F;
+					return edgeSign(*e2->dst(), *e1->org, *e2->org) <= 0.0;
 				}
-				return edgeSign(*e1->dst(), *e2->org, *e1->org) >= 0.0F;
+				return edgeSign(*e1->dst(), *e2->org, *e1->org) >= 0.0;
 			}
-			return edgeSign(*e2->dst(), *event, *e2->org) <= 0.0F;
+			return edgeSign(*e2->dst(), *event, *e2->org) <= 0.0;
 		}
 		if (e2->dst() == event) {
-			return edgeSign(*e1->dst(), *event, *e1->org) >= 0.0F;
+			return edgeSign(*e1->dst(), *event, *e1->org) >= 0.0;
 		}
-		const float t1 = edgeEval(*e1->dst(), *event, *e1->org);
-		const float t2 = edgeEval(*e2->dst(), *event, *e2->org);
-		return t1 >= t2;
+		assert(e2->org == event);
+		return edgeSign(*e1->dst(), *event, *e1->org) >= 0.0;
 	}
 
 	ActiveRegion* Sweep::allocRegion() {
@@ -226,7 +225,7 @@ namespace cedar::tess {
 		HalfEdge*	  eLo = regLo->eUp;
 
 		if (vertLeq(*eUp->org, *eLo->org)) {
-			if (edgeSign(*eLo->dst(), *eUp->org, *eLo->org) > 0.0F) {
+			if (edgeSign(*eLo->dst(), *eUp->org, *eLo->org) > 0.0) {
 				return false;
 			}
 			if (!vertEq(*eUp->org, *eLo->org)) {
@@ -240,7 +239,7 @@ namespace cedar::tess {
 				spliceMergeVertices(eLo->oprev(), eUp);
 			}
 		} else {
-			if (edgeSign(*eUp->dst(), *eLo->org, *eUp->org) < 0.0F) {
+			if (edgeSign(*eUp->dst(), *eLo->org, *eUp->org) < 0.0) {
 				return false;
 			}
 			// Splice eLo->org into eUp.
@@ -263,7 +262,7 @@ namespace cedar::tess {
 		assert(!vertEq(*eUp->dst(), *eLo->dst()));
 
 		if (vertLeq(*eUp->dst(), *eLo->dst())) {
-			if (edgeSign(*eUp->dst(), *eLo->dst(), *eUp->org) < 0.0F) {
+			if (edgeSign(*eUp->dst(), *eLo->dst(), *eUp->org) < 0.0) {
 				return false;
 			}
 			// Splice eLo->dst into eUp.
@@ -276,7 +275,7 @@ namespace cedar::tess {
 			mesh.splice(eLo->sym, e);
 			e->lface->inside = regUp->inside;
 		} else {
-			if (edgeSign(*eLo->dst(), *eUp->dst(), *eLo->org) > 0.0F) {
+			if (edgeSign(*eLo->dst(), *eUp->dst(), *eLo->org) > 0.0) {
 				return false;
 			}
 			// Splice eUp->dst into eLo.
@@ -299,8 +298,8 @@ namespace cedar::tess {
 		Vertex		  isect{};
 
 		assert(!vertEq(*dstLo, *dstUp));
-		assert(edgeSign(*dstUp, *event, *orgUp) <= 0.0F);
-		assert(edgeSign(*dstLo, *event, *orgLo) >= 0.0F);
+		assert(edgeSign(*dstUp, *event, *orgUp) <= 0.0);
+		assert(edgeSign(*dstLo, *event, *orgLo) >= 0.0);
 		assert(orgUp != event && orgLo != event);
 		assert(!regUp->fixUpperEdge && !regLo->fixUpperEdge);
 
@@ -308,27 +307,37 @@ namespace cedar::tess {
 			return false; // right endpoints are the same
 		}
 
-		const float tMinUp = std::min(orgUp->t, dstUp->t);
-		const float tMaxLo = std::max(orgLo->t, dstLo->t);
+		const double tMinUp = std::min(orgUp->t, dstUp->t);
+		const double tMaxLo = std::max(orgLo->t, dstLo->t);
 		if (tMinUp > tMaxLo) {
 			return false; // t ranges do not overlap
 		}
 
+		bool orgOnOtherEdge = false;
 		if (vertLeq(*orgUp, *orgLo)) {
-			if (edgeSign(*dstLo, *orgUp, *orgLo) > 0.0F) {
+			if (edgeSign(*dstLo, *orgUp, *orgLo) > 0.0) {
 				return false;
 			}
+			orgOnOtherEdge = edgeTouches(*dstLo, *orgUp, *orgLo);
 		} else {
-			if (edgeSign(*dstUp, *orgLo, *orgUp) < 0.0F) {
+			if (edgeSign(*dstUp, *orgLo, *orgUp) < 0.0) {
 				return false;
 			}
+			orgOnOtherEdge = edgeTouches(*dstUp, *orgLo, *orgUp);
+		}
+		if (orgOnOtherEdge) {
+			// The endpoint is past the other edge by no more than an intersection is misplaced, so it
+			// is the crossing. A new vertex would only bend both edges again, and where three edges
+			// meet at one point that can go on without end, a rounding step further left each time.
+			checkForRightSplice(regUp);
+			return false;
 		}
 
 		edgeIntersect(*dstUp, *orgUp, *dstLo, *orgLo, isect);
-		assert(std::min(orgUp->t, dstUp->t) <= isect.t + FLT_MIN);
-		assert(isect.t <= std::max(orgLo->t, dstLo->t) + FLT_MIN);
-		assert(std::min(dstLo->s, dstUp->s) <= isect.s + FLT_MIN);
-		assert(isect.s <= std::max(orgLo->s, orgUp->s) + FLT_MIN);
+		assert(std::min(orgUp->t, dstUp->t) <= isect.t + DBL_MIN);
+		assert(isect.t <= std::max(orgLo->t, dstLo->t) + DBL_MIN);
+		assert(std::min(dstLo->s, dstUp->s) <= isect.s + DBL_MIN);
+		assert(isect.s <= std::max(orgLo->s, orgUp->s) + DBL_MIN);
 
 		if (vertLeq(isect, *event)) {
 			// Move a slightly-left intersection onto the sweep event.
@@ -347,8 +356,8 @@ namespace cedar::tess {
 			return false;
 		}
 
-		if ((!vertEq(*dstUp, *event) && edgeSign(*dstUp, *event, isect) >= 0.0F) ||
-			(!vertEq(*dstLo, *event) && edgeSign(*dstLo, *event, isect) <= 0.0F)) {
+		if ((!vertEq(*dstUp, *event) && edgeSign(*dstUp, *event, isect) >= 0.0) ||
+			(!vertEq(*dstLo, *event) && edgeSign(*dstLo, *event, isect) <= 0.0)) {
 			// The new edge would pass on the wrong side of the event (tiny numeric error).
 			if (dstLo == event) {
 				mesh.splitEdge(eUp->sym);
@@ -372,13 +381,13 @@ namespace cedar::tess {
 			}
 			// Split whichever edge passes on the wrong side; leave the rest for
 			// connectRightVertex.
-			if (edgeSign(*dstUp, *event, isect) >= 0.0F) {
+			if (edgeSign(*dstUp, *event, isect) >= 0.0) {
 				regionAbove(regUp)->dirty = regUp->dirty = true;
 				mesh.splitEdge(eUp->sym);
 				eUp->org->s = event->s;
 				eUp->org->t = event->t;
 			}
-			if (edgeSign(*dstLo, *event, isect) <= 0.0F) {
+			if (edgeSign(*dstLo, *event, isect) <= 0.0) {
 				regUp->dirty = regLo->dirty = true;
 				mesh.splitEdge(eLo->sym);
 				eLo->org->s = event->s;
@@ -545,7 +554,7 @@ namespace cedar::tess {
 		HalfEdge* eLo = regLo->eUp;
 
 		// Try merging with the upper or lower chain first.
-		if (edgeSign(*eUp->dst(), *vEvent, *eUp->org) == 0.0F) {
+		if (edgeSign(*eUp->dst(), *vEvent, *eUp->org) == 0.0) {
 			connectLeftDegenerate(regUp, vEvent);
 			return;
 		}
@@ -599,7 +608,7 @@ namespace cedar::tess {
 		}
 	}
 
-	void Sweep::addSentinel(float smin, float smax, float t) {
+	void Sweep::addSentinel(double smin, double smax, double t) {
 		ActiveRegion* reg = allocRegion();
 		HalfEdge*	  e = mesh.makeEdge();
 
@@ -622,12 +631,12 @@ namespace cedar::tess {
 		dict = std::make_unique<Dict>(this, &Sweep::edgeLeqThunk);
 
 		// Enlarge an empty bbox slightly so the sentinels aren't coincident.
-		const float w = (bmax[0] - bmin[0]) + 0.01F;
-		const float h = (bmax[1] - bmin[1]) + 0.01F;
-		const float smin = bmin[0] - w;
-		const float smax = bmax[0] + w;
-		const float tmin = bmin[1] - h;
-		const float tmax = bmax[1] + h;
+		const double w = (bmax[0] - bmin[0]) + 0.01;
+		const double h = (bmax[1] - bmin[1]) + 0.01;
+		const double smin = bmin[0] - w;
+		const double smax = bmax[0] + w;
+		const double tmin = bmin[1] - h;
+		const double tmax = bmax[1] + h;
 
 		addSentinel(smin, smax, tmin);
 		addSentinel(smin, smax, tmax);

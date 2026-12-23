@@ -16,6 +16,12 @@ namespace cedar {
 
 		constexpr size_t kMaxOutputVertices = 65535; // index type is uint16_t
 
+		bool isFinite(const VectorPath& path) {
+			return std::ranges::all_of(path.vertices, [](const cedar::Vec2& point) {
+				return std::isfinite(point.x) && std::isfinite(point.y);
+			});
+		}
+
 		// Convex test: all edge cross products share a sign and the outline turns once round,
 		// which a pentagram (same-sign turns, twice round) does not. Convex shapes can use an O(n) fan.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
@@ -142,9 +148,9 @@ namespace cedar {
 			}
 
 			// Bounds in sweep space, for the sentinel edges.
-			float bmin[2] = {0.0F, 0.0F};
-			float bmax[2] = {0.0F, 0.0F};
-			bool  first = true;
+			double bmin[2] = {0.0, 0.0};
+			double bmax[2] = {0.0, 0.0};
+			bool   first = true;
 			for (Vertex* v = mesh.vHead.next; v != &mesh.vHead; v = v->next) {
 				if (first) {
 					bmin[0] = bmax[0] = v->s;
@@ -177,7 +183,7 @@ namespace cedar {
 					Vertex* v = e->org;
 					if (v->idx < 0) {
 						v->idx = static_cast<int>(outMesh.vertices.size());
-						outMesh.vertices.push_back(cedar::Vec2{v->s, flipT ? -v->t : v->t});
+						outMesh.vertices.push_back(cedar::Vec2{static_cast<float>(v->s), static_cast<float>(flipT ? -v->t : v->t)});
 					}
 					e = e->lnext;
 				} while (e != f->anEdge);
@@ -222,6 +228,10 @@ namespace cedar {
 			LOG_ERROR(Renderer, "Tessellator: input exceeds %zu vertices (%zu)", kMaxOutputVertices, path.vertices.size());
 			return false;
 		}
+		if (!isFinite(path)) {
+			LOG_ERROR(Renderer, "Tessellator: Path has a point that is not finite");
+			return false;
+		}
 		if (!path.isClosed) {
 			LOG_WARNING(Renderer, "Tessellator: Path is not closed, closing it automatically");
 		}
@@ -248,6 +258,10 @@ namespace cedar {
 		}
 		if (contours.empty()) {
 			LOG_ERROR(Renderer, "Tessellator: no contours");
+			return false;
+		}
+		if (!std::ranges::all_of(contours, isFinite)) {
+			LOG_ERROR(Renderer, "Tessellator: a contour has a point that is not finite");
 			return false;
 		}
 		return sweepTessellate(contours, outMesh, options);

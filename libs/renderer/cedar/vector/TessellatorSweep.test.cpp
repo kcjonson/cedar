@@ -1,9 +1,16 @@
+#include "cedar/vector/SVGLoader.h"
 #include "cedar/vector/Tessellator.h"
 #include "cedar/vector/Types.h"
+#include "tests/TestRandom.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace cedar;
@@ -195,4 +202,228 @@ TEST(TessellatorSweep, LargeConcaveStress) {
 	ASSERT_TRUE(t.Tessellate(makePath(verts), mesh));
 	EXPECT_GT(mesh.getTriangleCount(), 900U);
 	EXPECT_NEAR(meshArea(mesh), shoelace, shoelace * 0.001); // within 0.1%
+}
+
+// The outlines below lie almost on one line, or have many edges through one point. There the sweep's
+// tests are decided by the last bits of the coordinates, and it has to stay consistent all the same.
+
+// 42 points, all but on y = x. Kept as SVG text because the parser's rounding is part of the case.
+TEST(TessellatorSweep, NearlyCollinearSvgOutline) {
+	const std::string			svg = "<svg viewBox=\"0 0 100 100\"><path fill=\"#000\" d=\""
+									  "M56.9268721 56.9268827L2.16508887 2.16509732L89.6952316 89.6952318L0.601744403 0.601741962"
+									  "L64.1455471 64.1455537L4.92507092 4.92507346L45.7527461 45.7527589L64.490937 64.4909369"
+									  "L1.97559982 1.97560232L9.24788033 9.24788624L70.0599865 70.0599978L78.0772682 78.0772682"
+									  "L2.91975348 2.91974927L66.359728 66.3597413L4.22066549 4.22067468L16.1370135 16.1370165"
+									  "L98.202995 98.2030079L13.6894074 13.6894063L24.7302709 24.7302705L1.28689733 1.28690622"
+									  "L11.6818041 11.6817969L76.9046385 76.9046551L17.0888743 17.0888826L6.98921743 6.98920955"
+									  "L15.6961696 15.6961626L2.92909318 2.92908673L54.0646446 54.0646554L39.5591231 39.5591356"
+									  "L0.885859863 0.885851364L57.7859855 57.7859875L33.94572 33.9457166L8.21229682 8.21229982"
+									  "L25.3803711 25.3803689L13.5835617 13.5835681L39.1591588 39.1591652L82.9756655 82.9756702"
+									  "L2.10392605 2.103918L27.2196284 27.2196265L51.2512833 51.251284L1.00694803 1.00695532"
+									  "L14.0877087 14.0877143L95.8976163 95.897631Z"
+									  "\"/></svg>";
+	std::vector<LoadedSVGShape> shapes;
+	ASSERT_TRUE(loadSVG(std::as_bytes(std::span(svg)), 0.5F, shapes));
+	ASSERT_EQ(shapes.size(), 1U);
+
+	TessellatedMesh mesh;
+	appendShapeMesh(shapes[0], mesh);
+	EXPECT_GT(mesh.getTriangleCount(), 0U);
+	for (const Vec2& vertex : mesh.vertices) {
+		EXPECT_NEAR(vertex.x, vertex.y, 3e-5F);
+	}
+	EXPECT_NEAR(meshArea(mesh), 0.0009, 0.001);
+}
+
+// Read through freed regions.
+TEST(TessellatorSweep, NearlyCollinearEvenOdd) {
+	const std::vector<VectorPath> contours = {
+		makePath(
+			{{-86.8145142F, 18.3012276F},
+			 {-47.6753502F, 57.4141617F},
+			 {-55.8307686F, 49.2587395F},
+			 {-73.1582184F, 31.9312897F},
+			 {-37.9488029F, 67.1407089F},
+			 {-59.5525513F, 45.5701752F},
+			 {-73.309082F, 31.780426F},
+			 {-19.0764198F, 86.0897141F},
+			 {-44.7842941F, 60.3052177F},
+			 {-51.1652031F, 53.9243088F},
+			 {-75.2284012F, 29.7796402F},
+			 {-29.1305695F, 75.9589386F},
+			 {-79.314537F, 25.7749729F},
+			 {-47.2241135F, 57.8653984F},
+			 {-87.1990509F, 17.9066219F}}
+		),
+	};
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(contours, mesh, {.useNonZeroFillRule = false}));
+	EXPECT_NEAR(meshArea(mesh), 1.8789, 0.001);
+}
+
+// Never returned.
+TEST(TessellatorSweep, NearlyCollinearContoursEvenOdd) {
+	const std::vector<VectorPath> contours = {
+		makePath({{0.053111393F, 0.053111393F}, {1.3616378e-09F, 3.78080145e-08F}, {0.0177037977F, 0.0177037977F}}),
+		makePath(
+			{{3.26729678e-05F, 3.26729678e-05F},
+			 {0.000705421786F, 0.000705417537F},
+			 {0.140338063F, 0.140338078F},
+			 {0.0299231261F, 0.0299231261F},
+			 {0.000556643237F, 0.000556643237F},
+			 {0.0117502557F, 0.0117502091F},
+			 {0.11905767F, 0.11905767F},
+			 {0.0204353388F, 0.0204353388F},
+			 {0.000298593804F, 0.000298593804F},
+			 {0.0584195554F, 0.0584195554F},
+			 {0.120154276F, 0.120154276F},
+			 {3.07102273e-05F, 3.07102273e-05F},
+			 {0.0196539797F, 0.0196539797F},
+			 {0.00609689532F, 0.00609689532F}}
+		),
+	};
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(contours, mesh, {.useNonZeroFillRule = false}));
+	EXPECT_LT(meshArea(mesh), 1e-7);
+}
+
+// Exactly on y = -x but for one point: the fill came out as a wide triangle beside the line.
+TEST(TessellatorSweep, CollinearOverlappingEdges) {
+	TessellatedMesh mesh;
+	ASSERT_TRUE(
+		Tessellator().Tessellate(
+			makePath(
+				{{12.5670977F, -12.5670977F},
+				 {63.5496292F, -63.5496292F},
+				 {0.0451619811F, -0.0451619811F},
+				 {0.194021702F, -0.194022298F},
+				 {0.0382662639F, -0.0382598117F},
+				 {27.8144627F, -27.8144627F}}
+			),
+			mesh,
+			{.useNonZeroFillRule = false}
+		)
+	);
+	EXPECT_LT(meshArea(mesh), 0.01);
+}
+
+// Four edges cross at (9/11, 1), which no coordinate can hold. Moving the edges onto one crossing makes
+// them cross again a rounding step to the left, and the sweep has to stop following that.
+TEST(TessellatorSweep, ConcurrentEdgesFinish) {
+	TessellatedMesh mesh;
+	ASSERT_TRUE(
+		Tessellator().Tessellate(
+			makePath({{6, 8}, {-51, -69}, {-8, 5}, {89, -39}, {79, 151}, {-7, -14}, {-5, -9}, {59, 101}}),
+			mesh,
+			{.useNonZeroFillRule = false}
+		)
+	);
+	EXPECT_NEAR(meshArea(mesh), 8538.6364, 0.01);
+}
+
+// Several edges cross at points no coordinate can hold, a rounding step apart. A crossing placed off both of
+// its edges there moved the outline.
+TEST(TessellatorSweep, CrossingsStayOnTheirEdges) {
+	TessellatedMesh mesh;
+	ASSERT_TRUE(
+		Tessellator().Tessellate(
+			makePath({{0, 0}, {4, 6}, {2, -1}, {-12, 14}, {-4, -6}, {36, 54}, {-12, -58}, {2, 8}, {3, -8}, {-20, 70}}),
+			mesh,
+			{.useNonZeroFillRule = false}
+		)
+	);
+	EXPECT_NEAR(meshArea(mesh), 798.33032, 0.005);
+}
+
+// Random points a hair's breadth from a line at several slopes. Nothing filled may leave the hair.
+TEST(TessellatorSweep, RandomNearlyCollinearOutlines) {
+	const std::array<Vec2, 6> directions = {{{1, 0}, {0, 1}, {1, 1}, {1, -1}, {0.8F, 0.6F}, {0.28F, -0.96F}}};
+	cedar::testing::Random	  random(188);
+	Tessellator				  tessellator;
+	for (int outline = 0; outline < 150; ++outline) {
+		const Vec2				direction = directions[static_cast<size_t>(outline) % directions.size()];
+		const float				jitter = std::pow(10.0F, -5.0F + (3.0F * random.nextFloat()));
+		const size_t			contourCount = 1 + (random.nextUInt32() % 3);
+		std::vector<VectorPath> contours;
+		for (size_t contour = 0; contour < contourCount; ++contour) {
+			std::vector<Vec2> points;
+			const size_t	  pointCount = 4 + (random.nextUInt32() % 30);
+			for (size_t point = 0; point < pointCount; ++point) {
+				if (point > 0 && random.nextFloat() < 0.1F) {
+					points.push_back(points[random.nextUInt32() % point]);
+					continue;
+				}
+				const Vec2 offset{random.nextFloat() - 0.5F, random.nextFloat() - 0.5F};
+				points.push_back((direction * (100.0F * random.nextFloat())) + (offset * jitter));
+			}
+			contours.push_back(makePath(std::move(points)));
+		}
+
+		TessellatedMesh mesh;
+		ASSERT_TRUE(tessellator.Tessellate(contours, mesh, {.useNonZeroFillRule = random.nextFloat() < 0.5F})) << outline;
+		const float reach = jitter + 1e-4F;
+		for (const Vec2& vertex : mesh.vertices) {
+			ASSERT_LE(std::abs((vertex.x * direction.y) - (vertex.y * direction.x)), reach) << outline;
+		}
+		ASSERT_LE(meshArea(mesh), 150.0 * 2.0 * reach) << outline;
+		for (const uint16_t index : mesh.indices) {
+			ASSERT_LT(index, mesh.vertices.size()) << outline;
+		}
+	}
+}
+
+// Whole-number points on a small grid, so edges overlap and meet at shared points all over. Sample points
+// have to be in exactly one triangle where the winding rule fills, and in none elsewhere.
+TEST(TessellatorSweep, RandomGridOutlinesFillByWinding) {
+	cedar::testing::Random random(188);
+	Tessellator			   tessellator;
+	const auto			   side = [](Vec2 from, Vec2 to, Vec2 point) {
+		return ((static_cast<double>(to.x) - from.x) * (static_cast<double>(point.y) - from.y)) -
+			   ((static_cast<double>(to.y) - from.y) * (static_cast<double>(point.x) - from.x));
+	};
+	for (int outline = 0; outline < 300; ++outline) {
+		const uint32_t	  gridSize = 3 + (random.nextUInt32() % 8);
+		const size_t	  pointCount = 4 + (random.nextUInt32() % 20);
+		const bool		  nonZero = random.nextFloat() < 0.5F;
+		std::vector<Vec2> points;
+		for (size_t point = 0; point < pointCount; ++point) {
+			points.push_back(Vec2{static_cast<float>(random.nextUInt32() % gridSize), static_cast<float>(random.nextUInt32() % gridSize)});
+		}
+		TessellatedMesh mesh;
+		ASSERT_TRUE(tessellator.Tessellate(makePath(points), mesh, {.useNonZeroFillRule = nonZero})) << outline;
+
+		for (int sample = 0; sample < 40; ++sample) {
+			const Vec2 point = Vec2{random.nextFloat(), random.nextFloat()} * static_cast<float>(gridSize - 1);
+			int		   winding = 0;
+			bool	   nearEdge = false;
+			for (size_t i = 0; i < points.size(); ++i) {
+				const Vec2	 from = points[i];
+				const Vec2	 to = points[(i + 1) % points.size()];
+				const double pointSide = side(from, to, point);
+				nearEdge = nearEdge || std::abs(pointSide) < 1e-3;
+				if (from.y <= point.y && to.y > point.y && pointSide > 0.0) {
+					++winding;
+				} else if (from.y > point.y && to.y <= point.y && pointSide < 0.0) {
+					--winding;
+				}
+			}
+			if (nearEdge) {
+				continue;
+			}
+			int covering = 0;
+			for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+				const Vec2	 a = mesh.vertices[mesh.indices[i]];
+				const Vec2	 b = mesh.vertices[mesh.indices[i + 1]];
+				const Vec2	 c = mesh.vertices[mesh.indices[i + 2]];
+				const double sideA = side(a, b, point);
+				const double sideB = side(b, c, point);
+				const double sideC = side(c, a, point);
+				covering += static_cast<int>((sideA > 0.0 && sideB > 0.0 && sideC > 0.0) || (sideA < 0.0 && sideB < 0.0 && sideC < 0.0));
+			}
+			const bool filled = nonZero ? winding != 0 : winding % 2 != 0;
+			// A sample exactly on a side shared by two triangles is in neither.
+			ASSERT_LE(covering, 1) << outline;
+			ASSERT_EQ(covering == 1, filled) << outline << " at " << point.x << ", " << point.y;
+		}
+	}
 }
