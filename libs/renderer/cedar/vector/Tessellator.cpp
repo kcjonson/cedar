@@ -1,5 +1,6 @@
 #include "cedar/vector/Tessellator.h"
 
+#include "cedar/primitives/BoundaryLoops.h"
 #include "cedar/utils/Log.h"
 #include "cedar/vector/tess/Mesh.h"
 #include "cedar/vector/tess/Sweep.h"
@@ -8,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <numbers>
+#include <limits>
 
 namespace cedar {
 
@@ -22,35 +23,120 @@ namespace cedar {
 			});
 		}
 
-		// Convex test: all edge cross products share a sign and the outline turns once round,
-		// which a pentagram (same-sign turns, twice round) does not. Convex shapes can use an O(n) fan.
+		struct Offset {
+			double x;
+			double y;
+		};
+
+		// Exact for floats within 2^29 of each other in size. The sign of a cross product of two such offsets is
+		// then never wrong, but a product too close to zero for a double can come out as zero.
+		Offset offsetBetween(cedar::Vec2 from, cedar::Vec2 to) {
+			return {static_cast<double>(to.x) - from.x, static_cast<double>(to.y) - from.y};
+		}
+
+		double crossProduct(Offset a, Offset b) {
+			return (a.x * b.y) - (a.y * b.x);
+		}
+
+		double dotProduct(Offset a, Offset b) {
+			return (a.x * b.x) + (a.y * b.y);
+		}
+
+		// Whether a fan can fill the outline. True when some of its points, in order, are the corners of a
+		// convex polygon turning once round, and the rest run along its sides: within `slack` of the side, and
+		// never more than that back towards its start.
+		//
+		// The outline then stays within sqrt(2) slacks of the convex polygon's sides, and goes round everything
+		// further in. A fan keeps to the polygon and that margin, so what it paints outside the outline is
+		// within sqrt(2) slacks of a side, and a side is within one slack of the outline: less than three
+		// slacks in all, however many points there are and whichever comes first. What it paints twice is in
+		// triangles turned backwards, which are thinner than that.
+		//
+		// The slack is three steps of a float the size of the largest coordinate. Rounding the points of a
+		// convex outline dents it by up to sqrt(2) steps, points computed in float along a side are up to 2.8
+		// off it, and a circle closed by computing its last point at 2 pi misses its first by just under 3.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
-			if (vertices.size() < 3) {
+			const size_t n = vertices.size();
+			if (n < 3) {
 				return false;
 			}
-			int			 sign = 0;
-			float		 turning = 0.0F;
-			const size_t n = vertices.size();
+			size_t start = 0; // furthest left, so a corner of the hull
+			float  largestCoordinate = 0.0F;
+			double doubleArea = 0.0;
 			for (size_t i = 0; i < n; ++i) {
-				const auto& p0 = vertices[i];
-				const auto& p1 = vertices[(i + 1) % n];
-				const auto& p2 = vertices[(i + 2) % n];
-				cedar::Vec2 edge1 = p1 - p0;
-				cedar::Vec2 edge2 = p2 - p1;
-				const float cross = (edge1.x * edge2.y) - (edge1.y * edge2.x);
-				if (std::abs(cross) < 1e-6F) {
-					continue; // collinear
+				const cedar::Vec2 vertex = vertices[i];
+				if (vertex.x < vertices[start].x || (vertex.x == vertices[start].x && vertex.y < vertices[start].y)) {
+					start = i;
 				}
-				const int currentSign = (cross > 0) ? 1 : -1;
-				if (sign == 0) {
-					sign = currentSign;
-				} else if (sign != currentSign) {
-					return false;
+				largestCoordinate = std::max({largestCoordinate, std::abs(vertex.x), std::abs(vertex.y)});
+				if (i > 0) {
+					doubleArea += crossProduct(offsetBetween(vertices[0], vertices[i - 1]), offsetBetween(vertices[0], vertex));
 				}
-				turning += std::atan2(cross, (edge1.x * edge2.x) + (edge1.y * edge2.y));
 			}
-			// One turn round is 2 pi, twice is 4 pi; anything past 3 pi crosses itself.
-			return std::abs(turning) < 3.0F * std::numbers::pi_v<float>;
+			if (!(std::abs(doubleArea) > 0.0)) {
+				return false;
+			}
+			const double orientation = doubleArea > 0.0 ? 1.0 : -1.0;
+
+			// Graham's scan over points already in order: drop each corner that is straight or turns back.
+			// Positions count from `start`, and the last one is `start` again.
+			const auto at = [&](size_t position) {
+				return vertices[(start + position) % n];
+			};
+			std::vector<size_t> corners;
+			corners.reserve(n + 1);
+			for (size_t position = 0; position <= n; ++position) {
+				while (corners.size() >= 2) {
+					const cedar::Vec2 corner = at(corners.back());
+					const Offset	  before = offsetBetween(at(corners[corners.size() - 2]), corner);
+					if (orientation * crossProduct(before, offsetBetween(corner, at(position))) > 0.0) {
+						break;
+					}
+					corners.pop_back();
+				}
+				corners.push_back(position);
+			}
+
+			// Not from the next float up, which for the largest float is infinity.
+			using FloatLimits = std::numeric_limits<float>;
+			const int	 exponent = std::max(std::ilogb(largestCoordinate), FloatLimits::min_exponent - 1);
+			const double slack = 3.0 * std::ldexp(1.0, exponent - (FloatLimits::digits - 1));
+			// Every corner left turns the same way, so once round is one run of sides going right and one going left.
+			int	 turnarounds = 0;
+			bool wasGoingRight = false;
+			for (size_t side = 0; side + 1 < corners.size(); ++side) {
+				const cedar::Vec2 from = at(corners[side]);
+				const cedar::Vec2 to = at(corners[side + 1]);
+				const bool		  goingRight = to.x > from.x || (to.x == from.x && to.y > from.y);
+				turnarounds += static_cast<int>(goingRight != wasGoingRight);
+				wasGoingRight = goingRight;
+				const Offset along = offsetBetween(from, to);
+				const double sideSlack = slack * std::sqrt(dotProduct(along, along));
+				double		 furthest = 0.0;
+				for (size_t position = corners[side] + 1; position <= corners[side + 1]; ++position) {
+					const Offset offset = offsetBetween(from, at(position));
+					const double progress = dotProduct(along, offset);
+					if (!(std::abs(crossProduct(along, offset)) <= sideSlack && progress >= furthest - sideSlack)) {
+						return false;
+					}
+					furthest = std::max(furthest, progress);
+				}
+			}
+			return turnarounds == 2;
+		}
+
+		// Whether no two triangles of the fan from vertex 0 wind opposite ways. findBoundaryLoops can't chain a
+		// fan where some do, as they can over points a rounding step off a slanted side. A sliver counts for
+		// neither way, since findBoundaryLoops turns it to match its neighbours.
+		bool fanWindsOneWay(const std::vector<cedar::Vec2>& vertices) {
+			bool anyPositive = false;
+			bool anyNegative = false;
+			for (size_t i = 1; i + 1 < vertices.size(); ++i) {
+				const float winding = triangleWinding(vertices[0], vertices[i], vertices[i + 1]);
+				anyPositive = anyPositive || winding > 0.0F;
+				anyNegative = anyNegative || winding < 0.0F;
+			}
+			return !(anyPositive && anyNegative);
 		}
 
 		// Fan from an inserted centroid: one interior sample point so per-vertex gradient fills
@@ -60,13 +146,16 @@ namespace cedar {
 			// Polygon centroid: an approximation of a radial gradient's center (exact only when
 			// the gradient origin sits at the centroid). Good enough for the symmetric fills this
 			// path serves; off-center radials get an interpolated, not placed, bright spot.
-			cedar::Vec2 centroid{0.0F, 0.0F};
+			// Summed in double: in float, the sum for a small shape far from the origin lands outside it.
+			double sumX = 0.0;
+			double sumY = 0.0;
 			for (const auto& v : vertices) {
-				centroid.x += v.x;
-				centroid.y += v.y;
+				sumX += v.x;
+				sumY += v.y;
 			}
-			centroid.x /= static_cast<float>(n);
-			centroid.y /= static_cast<float>(n);
+			const cedar::Vec2 centroid{
+				static_cast<float>(sumX / static_cast<double>(n)), static_cast<float>(sumY / static_cast<double>(n))
+			};
 
 			outMesh.vertices.reserve(n + 1);
 			outMesh.vertices.push_back(centroid);
@@ -236,15 +325,17 @@ namespace cedar {
 			LOG_WARNING(Renderer, "Tessellator: Path is not closed, closing it automatically");
 		}
 
-		// Gradient fills want an interior sample point: fan from an inserted centroid (convex only).
-		if (options.fanFromCentroid && isConvexPolygon(path.vertices)) {
-			tessellateCentroidFan(path.vertices, outMesh);
-			return true;
-		}
 		// Convex fast path (circles, ellipses, simple shapes): O(n) fan.
 		if (isConvexPolygon(path.vertices)) {
-			tessellateConvexFan(path.vertices, outMesh);
-			return true;
+			if (options.fanFromCentroid) {
+				// Gradient fills want an interior sample point.
+				tessellateCentroidFan(path.vertices, outMesh);
+				return true;
+			}
+			if (fanWindsOneWay(path.vertices)) {
+				tessellateConvexFan(path.vertices, outMesh);
+				return true;
+			}
 		}
 		// Concave / self-intersecting: sweep-line over a single contour.
 		return sweepTessellate(std::span<const VectorPath>(&path, 1), outMesh, options);
