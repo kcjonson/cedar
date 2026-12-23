@@ -330,6 +330,15 @@ namespace cedar {
 		assert(std::isfinite(args.brightness) && args.brightness >= 0.0F && "appendShapeMesh: brightness must be a finite number >= 0");
 		const cedar::AffineTransform2D& transform = args.transform;
 
+		const auto mapsToFinite = [&](const cedar::Vec2& vertex) {
+			const cedar::Vec2 mapped = transform.applyToPoint(vertex);
+			return std::isfinite(mapped.x) && std::isfinite(mapped.y);
+		};
+		if (!std::ranges::all_of(shape.paths, [&](const VectorPath& path) { return std::ranges::all_of(path.vertices, mapsToFinite); })) {
+			LOG_WARNING(Renderer, "appendShapeMesh: a point is not finite once transformed; dropping shape");
+			return;
+		}
+
 		// Record where this shape's geometry begins so we can tag the contributed range as a named
 		// MeshPart (fill + stroke) once both are emitted. This is what the animation layer transforms.
 		const auto partVertexStart = static_cast<uint32_t>(outMesh.vertices.size());
@@ -384,7 +393,9 @@ namespace cedar {
 		}
 
 		// --- Stroke (on top of the fill, matching SVG paint order) ---
-		if (shape.hasStroke && shape.strokeWidth > 0.0F) {
+		if (shape.hasStroke && !std::isfinite(shape.strokeWidth)) {
+			LOG_WARNING(Renderer, "appendShapeMesh: the stroke width is not finite; dropping stroke");
+		} else if (shape.hasStroke && shape.strokeWidth > 0.0F) {
 			const cedar::Color strokeColor = brightened(shape.strokeColor, args.brightness);
 			if (args.vectorEffect == VectorEffect::NonScalingStroke) {
 				std::vector<cedar::Vec2> centreline;

@@ -16,6 +16,12 @@ namespace cedar {
 
 		constexpr size_t kMaxOutputVertices = 65535; // index type is uint16_t
 
+		bool isFinite(const VectorPath& path) {
+			return std::ranges::all_of(path.vertices, [](const cedar::Vec2& point) {
+				return std::isfinite(point.x) && std::isfinite(point.y);
+			});
+		}
+
 		// Convex test: all edge cross products share a sign and the outline turns once round,
 		// which a pentagram (same-sign turns, twice round) does not. Convex shapes can use an O(n) fan.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
@@ -222,6 +228,10 @@ namespace cedar {
 			LOG_ERROR(Renderer, "Tessellator: input exceeds %zu vertices (%zu)", kMaxOutputVertices, path.vertices.size());
 			return false;
 		}
+		if (!isFinite(path)) {
+			LOG_ERROR(Renderer, "Tessellator: Path has a point that is not finite");
+			return false;
+		}
 		if (!path.isClosed) {
 			LOG_WARNING(Renderer, "Tessellator: Path is not closed, closing it automatically");
 		}
@@ -248,6 +258,10 @@ namespace cedar {
 		}
 		if (contours.empty()) {
 			LOG_ERROR(Renderer, "Tessellator: no contours");
+			return false;
+		}
+		if (!std::ranges::all_of(contours, isFinite)) {
+			LOG_ERROR(Renderer, "Tessellator: a contour has a point that is not finite");
 			return false;
 		}
 		return sweepTessellate(contours, outMesh, options);

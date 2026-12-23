@@ -5,7 +5,10 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
+#include <span>
+#include <vector>
 
 using namespace cedar;
 
@@ -49,6 +52,42 @@ namespace {
 		return path;
 	}
 
+	// Each coordinate of `contours` in turn made infinite and NaN: every one is refused, and what the mesh
+	// held is cleared, as for any other refused outline.
+	void expectNonFiniteRefused(const std::vector<VectorPath>& contours) {
+		Tessellator tessellator;
+		const auto	expectRefused = [](bool tessellated, const TessellatedMesh& mesh) {
+			 EXPECT_FALSE(tessellated);
+			 EXPECT_TRUE(mesh.vertices.empty() && mesh.indices.empty() && mesh.colors.empty() && mesh.parts.empty());
+		};
+		TessellatedMesh drawn;
+		ASSERT_TRUE(tessellator.Tessellate(contours, drawn));
+		ASSERT_GT(drawn.getTriangleCount(), 0U);
+		drawn.colors.assign(drawn.vertices.size(), Color::white());
+		drawn.parts.push_back({.name = "part"});
+
+		constexpr float kInfinity = std::numeric_limits<float>::infinity();
+		for (const float value : {kInfinity, -kInfinity, std::numeric_limits<float>::quiet_NaN()}) {
+			for (size_t contour = 0; contour < contours.size(); ++contour) {
+				for (size_t point = 0; point < contours[contour].vertices.size(); ++point) {
+					for (const auto axis : {&Vec2::x, &Vec2::y}) {
+						SCOPED_TRACE(testing::Message() << value << " in contour " << contour << ", point " << point);
+						std::vector<VectorPath> broken = contours;
+						broken[contour].vertices[point].*axis = value;
+						TessellatedMesh mesh = drawn;
+						expectRefused(tessellator.Tessellate(std::span<const VectorPath>(broken), mesh), mesh);
+						if (broken.size() == 1) {
+							mesh = drawn;
+							expectRefused(tessellator.Tessellate(broken[0], mesh), mesh);
+							mesh = drawn;
+							expectRefused(tessellator.Tessellate(broken[0], mesh, {.fanFromCentroid = true}), mesh);
+						}
+					}
+				}
+			}
+		}
+	}
+
 } // namespace
 
 class TessellatorTest : public ::testing::Test {
@@ -74,6 +113,37 @@ TEST_F(TessellatorTest, Square) {
 	EXPECT_TRUE(success);
 	EXPECT_EQ(mesh.getTriangleCount(), 2);
 	EXPECT_EQ(mesh.indices.size(), 6);
+}
+
+// An infinite corner crashed the sweep, and one NaN in a circle could keep it from finishing.
+TEST_F(TessellatorTest, NonFiniteConvexOutlineIsRefused) {
+	expectNonFiniteRefused({createSquare()});
+	expectNonFiniteRefused({createCircle(50.0F, 50.0F, 40.0F, 16)});
+}
+
+TEST_F(TessellatorTest, NonFiniteConcaveOutlineIsRefused) {
+	expectNonFiniteRefused({VectorPath({{0, 0}, {100, 0}, {100, 40}, {40, 40}, {40, 100}, {0, 100}})});
+}
+
+TEST_F(TessellatorTest, NonFiniteOutlineWithAHoleIsRefused) {
+	expectNonFiniteRefused({createSquare(), VectorPath({{25, 25}, {25, 75}, {75, 75}, {75, 25}})});
+}
+
+// Differences between points this far apart overflow a float, but the points themselves are finite.
+TEST_F(TessellatorTest, LargestFiniteCoordinatesTessellate) {
+	constexpr float				  kLargest = std::numeric_limits<float>::max();
+	const std::vector<VectorPath> outlines = {
+		VectorPath({{-kLargest, -kLargest}, {kLargest, -kLargest}, {kLargest, kLargest}, {-kLargest, kLargest}}),
+		VectorPath({{-kLargest, -kLargest}, {kLargest, -kLargest}, {0, 0}, {kLargest, kLargest}, {-kLargest, kLargest}}),
+	};
+	for (const VectorPath& outline : outlines) {
+		TessellatedMesh mesh;
+		ASSERT_TRUE(tessellator.Tessellate(outline, mesh));
+		EXPECT_EQ(mesh.getTriangleCount(), outline.vertices.size() - 2);
+		for (const Vec2& vertex : mesh.vertices) {
+			EXPECT_TRUE(std::isfinite(vertex.x) && std::isfinite(vertex.y));
+		}
+	}
 }
 
 TEST_F(TessellatorTest, CircleLowResolution) {
