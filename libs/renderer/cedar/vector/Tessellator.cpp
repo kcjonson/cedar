@@ -1,5 +1,6 @@
 #include "cedar/vector/Tessellator.h"
 
+#include "cedar/primitives/BoundaryLoops.h"
 #include "cedar/utils/Log.h"
 #include "cedar/vector/tess/Mesh.h"
 #include "cedar/vector/tess/Sweep.h"
@@ -9,7 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <numbers>
 
 namespace cedar {
 
@@ -28,7 +28,8 @@ namespace cedar {
 			double y;
 		};
 
-		// Exact for floats within 2^29 of each other in size, and then so is the sign of a cross product.
+		// Exact for floats within 2^29 of each other in size. The sign of a cross product of two such offsets is
+		// then never wrong, but a product too close to zero for a double can come out as zero.
 		Offset offsetBetween(cedar::Vec2 from, cedar::Vec2 to) {
 			return {static_cast<double>(to.x) - from.x, static_cast<double>(to.y) - from.y};
 		}
@@ -43,12 +44,17 @@ namespace cedar {
 
 		// Whether a fan can fill the outline. True when some of its points, in order, are the corners of a
 		// convex polygon turning once round, and the rest run along its sides: within `slack` of the side, and
-		// never more than that back towards its start. However many points there are and whichever comes first,
-		// a fan then paints no further than three times the slack outside the outline, and twice only in
-		// slivers thinner than that.
+		// never more than that back towards its start.
 		//
-		// The slack is what rounding a convex outline's points to float can dent it by: half a step in x and
-		// in y, once for the point and once for the side.
+		// The outline then stays within sqrt(2) slacks of the convex polygon's sides, and goes round everything
+		// further in. A fan keeps to the polygon and that margin, so what it paints outside the outline is
+		// within sqrt(2) slacks of a side, and a side is within one slack of the outline: less than three
+		// slacks in all, however many points there are and whichever comes first. What it paints twice is in
+		// triangles turned backwards, which are thinner than that.
+		//
+		// The slack is three steps of a float the size of the largest coordinate. Rounding the points of a
+		// convex outline dents it by up to sqrt(2) steps, points computed in float along a side are up to 2.7
+		// off it, and a circle closed by computing its last point at 2 pi misses its first by just under 3.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
 			const size_t n = vertices.size();
 			if (n < 3) {
@@ -91,9 +97,10 @@ namespace cedar {
 				corners.push_back(position);
 			}
 
-			const double step =
-				static_cast<double>(std::nextafter(largestCoordinate, std::numeric_limits<float>::infinity())) - largestCoordinate;
-			const double slack = std::numbers::sqrt2 * step;
+			// Not from the next float up, which for the largest float is infinity.
+			using FloatLimits = std::numeric_limits<float>;
+			const int	 exponent = std::max(std::ilogb(largestCoordinate), FloatLimits::min_exponent - 1);
+			const double slack = 3.0 * std::ldexp(1.0, exponent - (FloatLimits::digits - 1));
 			// Every corner left turns the same way, so once round is one run of sides going right and one going left.
 			int	 turnarounds = 0;
 			bool wasGoingRight = false;
@@ -116,6 +123,20 @@ namespace cedar {
 				}
 			}
 			return turnarounds == 2;
+		}
+
+		// Whether no two triangles of the fan from vertex 0 wind opposite ways. findBoundaryLoops can't chain a
+		// fan where some do, as they can over points a rounding step off a slanted side. A sliver counts for
+		// neither way, since findBoundaryLoops turns it to match its neighbours.
+		bool fanWindsOneWay(const std::vector<cedar::Vec2>& vertices) {
+			bool anyPositive = false;
+			bool anyNegative = false;
+			for (size_t i = 1; i + 1 < vertices.size(); ++i) {
+				const float winding = triangleWinding(vertices[0], vertices[i], vertices[i + 1]);
+				anyPositive = anyPositive || winding > 0.0F;
+				anyNegative = anyNegative || winding < 0.0F;
+			}
+			return !(anyPositive && anyNegative);
 		}
 
 		// Fan from an inserted centroid: one interior sample point so per-vertex gradient fills
@@ -309,10 +330,12 @@ namespace cedar {
 			if (options.fanFromCentroid) {
 				// Gradient fills want an interior sample point.
 				tessellateCentroidFan(path.vertices, outMesh);
-			} else {
-				tessellateConvexFan(path.vertices, outMesh);
+				return true;
 			}
-			return true;
+			if (fanWindsOneWay(path.vertices)) {
+				tessellateConvexFan(path.vertices, outMesh);
+				return true;
+			}
 		}
 		// Concave / self-intersecting: sweep-line over a single contour.
 		return sweepTessellate(std::span<const VectorPath>(&path, 1), outMesh, options);

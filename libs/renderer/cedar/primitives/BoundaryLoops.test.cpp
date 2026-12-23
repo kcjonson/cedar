@@ -1,6 +1,7 @@
 #include "cedar/primitives/BoundaryLoops.h"
 #include "cedar/vector/Tessellator.h"
 #include "cedar/vector/Types.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <glm/geometric.hpp>
@@ -173,5 +174,46 @@ TEST(BoundaryLoopsTest, OutlinesWithCollinearPointsChainInEitherWinding) {
 		ASSERT_TRUE(findBoundaryLoops(mesh.vertices, mesh.indices, loops));
 		EXPECT_EQ(loops.count(), 1U);
 		EXPECT_GT(twiceArea(loops, 0, mesh.vertices), 0.0F);
+	}
+}
+
+TEST(BoundaryLoopsTest, ZeroAreaTrianglesWithOnlyEachOtherForNeighboursTurnWithTheRest) {
+	// A fan from the corner of a square whose first side is cut in four: three slivers, of which
+	// only the last has a neighbour with an area.
+	const std::vector<cedar::Vec2> vertices = {
+		{0.0F, 0.0F}, {1.0F, 0.0F}, {2.0F, 0.0F}, {3.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}
+	};
+	const std::vector<uint16_t> indices = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6};
+	const std::vector<uint16_t> reversed(indices.rbegin(), indices.rend());
+	for (const std::vector<uint16_t>* each : {&indices, &reversed}) {
+		BoundaryLoops loops;
+		ASSERT_TRUE(findBoundaryLoops(vertices, *each, loops));
+		EXPECT_EQ(loop(loops, 0), (std::vector<uint16_t>{0, 1, 2, 3, 4, 5, 6}));
+	}
+}
+
+// Rounding puts points along a slanted side off it to either side, so a fan over them has triangles wound
+// backwards. Whichever point comes first and either way round, the fill has to keep its one loop.
+TEST(BoundaryLoopsTest, ASlantedBoxWithItsSidesCutKeepsItsLoopFromEveryStart) {
+	const std::array<cedar::Vec2, 4> box = {{{300.0F, 200.0F}, {473.2051F, 300.0F}, {423.2051F, 386.6025F}, {250.0F, 286.6025F}}};
+	for (const int pieces : {2, 3, 10}) {
+		std::vector<cedar::Vec2> outline;
+		for (size_t corner = 0; corner < box.size(); ++corner) {
+			const cedar::Vec2 along = box[(corner + 1) % box.size()] - box[corner];
+			for (int piece = 0; piece < pieces; ++piece) {
+				outline.push_back(box[corner] + (along * (static_cast<float>(piece) / static_cast<float>(pieces))));
+			}
+		}
+		for (size_t turn = 0; turn < 2 * outline.size(); ++turn) {
+			if (turn == outline.size()) {
+				std::ranges::reverse(outline);
+			}
+			const cedar::TessellatedMesh mesh = tessellate(outline);
+			BoundaryLoops				 loops;
+			ASSERT_TRUE(findBoundaryLoops(mesh.vertices, mesh.indices, loops)) << pieces << " pieces, turn " << turn;
+			EXPECT_EQ(loops.count(), 1U);
+			EXPECT_EQ(loops.vertices.size(), outline.size());
+			std::ranges::rotate(outline, outline.begin() + 1);
+		}
 	}
 }

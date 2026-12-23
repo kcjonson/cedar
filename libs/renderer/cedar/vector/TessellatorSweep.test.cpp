@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <string>
@@ -47,6 +48,18 @@ namespace {
 			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 120.0F;
 			const float radius = 0.5F * width * (1.0F + (0.35F * std::sin(3.0F * angle)));
 			points.push_back(center + (Vec2{std::cos(angle), std::sin(angle)} * radius));
+		}
+		return points;
+	}
+
+	// Each side of `corners` cut into `pieces` equal parts, in float.
+	std::vector<Vec2> withSidesCut(const std::vector<Vec2>& corners, int pieces) {
+		std::vector<Vec2> points;
+		for (size_t i = 0; i < corners.size(); ++i) {
+			const Vec2 along = corners[(i + 1) % corners.size()] - corners[i];
+			for (int piece = 0; piece < pieces; ++piece) {
+				points.push_back(corners[i] + (along * (static_cast<float>(piece) / static_cast<float>(pieces))));
+			}
 		}
 		return points;
 	}
@@ -495,7 +508,8 @@ TEST(TessellatorConvexity, GentleBowIsNotConvex) {
 	EXPECT_NEAR(meshArea(mesh), 4993.3333, 0.01);
 }
 
-// Whichever point comes first, and either way round: the inserted centre shows which way it was filled.
+// Whichever point comes first, and either way round. Only a fan from an inserted centre has a triangle for
+// every point.
 TEST(TessellatorConvexity, AnswerDoesNotDependOnTheFirstPoint) {
 	struct Outline {
 		std::vector<Vec2> points;
@@ -506,13 +520,26 @@ TEST(TessellatorConvexity, AnswerDoesNotDependOnTheFirstPoint) {
 		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 64.0F;
 		circleFarOff.push_back(Vec2{70000.0F, -30000.0F} + (Vec2{std::cos(angle), std::sin(angle)} * 3.0F));
 	}
+	// Closed by computing the last point, which 2 pi in float puts nearly three float steps past the first.
+	std::vector<Vec2> circleClosedInexactly;
+	for (int i = 0; i <= 1024; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 1024.0F;
+		circleClosedInexactly.push_back(Vec2{std::cos(angle), std::sin(angle)} * 1.99F);
+	}
+	const float				   largest = std::numeric_limits<float>::max();
 	const std::vector<Outline> outlines = {
+		// Rounding puts the points along these sides a little off them.
+		{.points = withSidesCut({{0, 0}, {10, 3}, {1, 9}}, 7), .isConvex = true},
+		{.points = circleClosedInexactly, .isConvex = true},
+		// Past a corner and back.
+		{.points = {{0, 0}, {2, 0}, {1, 0}, {1, 1}}, .isConvex = false},
+		{.points = {{0, 0}, {largest, 0}, {largest, largest}, {largest * 0.5F, largest * 0.1F}, {0, largest}}, .isConvex = false},
 		// Points along the sides, a repeated corner, and a closing point.
 		{.points = {{0, 0}, {0.1F, 0}, {0.7F, 0}, {1, 0}, {1, 0.3F}, {1, 1}, {1, 1}, {0.4F, 1}, {0, 1}, {0, 0.9F}, {0, 0}},
 		 .isConvex = true},
 		{.points = circleFarOff, .isConvex = true},
 		{.points = {{100, 0}, {100, 40}, {40, 40}, {40, 40}, {40, 100}, {0, 100}, {0, 0}, {100, 0}}, .isConvex = false},
-		{.points = lobedOutline(1.0F, {1e6F, 333333.0F}), .isConvex = false},
+		{.points = lobedOutline(4.0F, {1e6F, 333333.0F}), .isConvex = false},
 	};
 	for (const Outline& outline : outlines) {
 		std::vector<Vec2> points = outline.points;
@@ -522,9 +549,24 @@ TEST(TessellatorConvexity, AnswerDoesNotDependOnTheFirstPoint) {
 			}
 			TessellatedMesh mesh;
 			ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh, {.fanFromCentroid = true}));
-			EXPECT_EQ(mesh.vertices.size() == points.size() + 1, outline.isConvex) << points[0].x << ", " << points[0].y;
+			EXPECT_EQ(mesh.getTriangleCount() == points.size(), outline.isConvex) << points[0].x << ", " << points[0].y;
 			EXPECT_NEAR(meshArea(mesh), outlineArea(points), outlineArea(points) * 1e-3) << points[0].x << ", " << points[0].y;
 			std::ranges::rotate(points, points.begin() + 1);
 		}
 	}
+}
+
+// The inserted centre of a small shape far from the origin: summed in float, it was 1.5 off.
+TEST(TessellatorConvexity, CentreOfASmallShapeFarFromTheOrigin) {
+	const Vec2		  center{1e6F, 1e6F};
+	std::vector<Vec2> points;
+	for (int i = 0; i < 1000; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 1000.0F;
+		points.push_back(center + (Vec2{std::cos(angle), std::sin(angle)} * 40.0F));
+	}
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh, {.fanFromCentroid = true}));
+	ASSERT_EQ(mesh.vertices.size(), points.size() + 1);
+	EXPECT_NEAR(mesh.vertices[0].x, center.x, 0.1);
+	EXPECT_NEAR(mesh.vertices[0].y, center.y, 0.1);
 }
