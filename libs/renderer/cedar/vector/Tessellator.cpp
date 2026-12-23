@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 
 namespace cedar {
@@ -22,18 +23,41 @@ namespace cedar {
 			if (vertices.size() < 3) {
 				return false;
 			}
+			// A corner is straight when it turns by less than moving its points a rounding step would.
+			// Capped, so the slack doesn't grow with an outline's distance from the origin.
+			constexpr float kMaxStraightCross = 1e-6F;
+			float			largestCoordinate = 0.0F;
+			for (const auto& vertex : vertices) {
+				largestCoordinate = std::max({largestCoordinate, std::abs(vertex.x), std::abs(vertex.y)});
+			}
+			const float roundingStep = largestCoordinate * std::numeric_limits<float>::epsilon();
+
 			int			 sign = 0;
 			float		 turning = 0.0F;
 			const size_t n = vertices.size();
+			// A repeated point's edge has no direction, only rounding; the corner there is between the
+			// edges either side of it.
+			const auto isRepeat = [&](cedar::Vec2 edge) {
+				return std::abs(edge.x) <= roundingStep && std::abs(edge.y) <= roundingStep;
+			};
+			cedar::Vec2 edge1{0.0F, 0.0F};
+			for (size_t i = n; i-- > 0 && isRepeat(edge1);) {
+				edge1 = vertices[(i + 1) % n] - vertices[i];
+			}
 			for (size_t i = 0; i < n; ++i) {
-				const auto& p0 = vertices[i];
-				const auto& p1 = vertices[(i + 1) % n];
-				const auto& p2 = vertices[(i + 2) % n];
-				cedar::Vec2 edge1 = p1 - p0;
-				cedar::Vec2 edge2 = p2 - p1;
+				const cedar::Vec2 edge2 = vertices[(i + 1) % n] - vertices[i];
+				if (isRepeat(edge2)) {
+					continue;
+				}
 				const float cross = (edge1.x * edge2.y) - (edge1.y * edge2.x);
-				if (std::abs(cross) < 1e-6F) {
-					continue; // collinear
+				const float dot = (edge1.x * edge2.x) + (edge1.y * edge2.y);
+				const float span = std::abs(edge1.x) + std::abs(edge1.y) + std::abs(edge2.x) + std::abs(edge2.y);
+				edge1 = edge2;
+				if (std::abs(cross) < std::min(kMaxStraightCross, roundingStep * span) || cross == 0.0F) {
+					if (dot < 0.0F) {
+						return false; // doubles back on itself
+					}
+					continue;
 				}
 				const int currentSign = (cross > 0) ? 1 : -1;
 				if (sign == 0) {
@@ -41,7 +65,7 @@ namespace cedar {
 				} else if (sign != currentSign) {
 					return false;
 				}
-				turning += std::atan2(cross, (edge1.x * edge2.x) + (edge1.y * edge2.y));
+				turning += std::atan2(cross, dot);
 			}
 			// One turn round is 2 pi, twice is 4 pi; anything past 3 pi crosses itself.
 			return std::abs(turning) < 3.0F * std::numbers::pi_v<float>;

@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <span>
 #include <string>
 #include <utility>
@@ -426,4 +427,38 @@ TEST(TessellatorSweep, RandomGridOutlinesFillByWinding) {
 			ASSERT_EQ(covering == 1, filled) << outline << " at " << point.x << ", " << point.y;
 		}
 	}
+}
+
+// A convex outline is fanned from its first vertex, which is only right when it really is convex.
+
+// A point repeated at each concave corner hides the corner from a test of consecutive edges.
+TEST(TessellatorConvexity, RepeatedPointsDoNotHideConcaveCorners) {
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(makePath({{100, 0}, {100, 40}, {40, 40}, {40, 40}, {40, 100}, {0, 100}, {0, 0}}), mesh));
+	EXPECT_NEAR(meshArea(mesh), 6400.0, 1.0);
+}
+
+// Out along a spike and back over it: every corner is straight or turns the same way.
+TEST(TessellatorConvexity, OutlineDoublingBackIsNotConvex) {
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(makePath({{1, 3}, {2, 3}, {2, 2}, {2, 3}, {2, 2}}), mesh));
+	EXPECT_NEAR(meshArea(mesh), 0.5, 1e-5);
+}
+
+// Metres across a few centimetres: each corner's cross product is tiny, concave ones included.
+TEST(TessellatorConvexity, SmallDenseConcaveOutline) {
+	std::vector<Vec2> points;
+	double			  shoelace = 0.0;
+	for (int i = 0; i < 120; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 120.0F;
+		const float radius = 0.05F * (1.0F + (0.35F * std::sin(3.0F * angle)));
+		points.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+	}
+	for (size_t i = 0; i < points.size(); ++i) {
+		const Vec2 next = points[(i + 1) % points.size()];
+		shoelace += 0.5 * ((static_cast<double>(points[i].x) * next.y) - (static_cast<double>(next.x) * points[i].y));
+	}
+	TessellatedMesh mesh;
+	ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh));
+	EXPECT_NEAR(meshArea(mesh), shoelace, shoelace * 1e-4);
 }
