@@ -217,3 +217,13 @@ TEST(BoundaryLoopsTest, ASlantedBoxWithItsSidesCutKeepsItsLoopFromEveryStart) {
 		}
 	}
 }
+
+// A three-sided circle closed by computing its last point, two float steps past the one before. The sliver
+// between them winds backwards, by less than the rounding error of its area.
+TEST(BoundaryLoopsTest, ASliverWithAnAreaWithinRoundingErrorHasNoWinding) {
+	const cedar::TessellatedMesh mesh =
+		tessellate({{-25.2722397F, -43.7728119F}, {-25.2722473F, 43.7728081F}, {50.544487F, 0.0F}, {50.544487F, 8.83747907e-06F}});
+	BoundaryLoops loops;
+	ASSERT_TRUE(findBoundaryLoops(mesh.vertices, mesh.indices, loops));
+	EXPECT_EQ(loops.count(), 1U);
+}

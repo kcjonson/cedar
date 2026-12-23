@@ -483,7 +483,9 @@ TEST(TessellatorConvexity, OutlineDoublingBackIsNotConvex) {
 }
 
 // Each corner is next to straight, by its cross product when small and by float's steps when far from the
-// origin, and only together do they make the dents between the lobes.
+// origin, and only together do they make the dents between the lobes. At 1e6 the blob is 16 float steps
+// across and its dents are within the slack, so it counts as convex; it is filled right because its fan has
+// triangles of both windings and goes to the sweep.
 TEST(TessellatorConvexity, SmallDenseConcaveOutline) {
 	const std::vector<std::vector<Vec2>> outlines = {
 		lobedOutline(0.1F, {0.0F, 0.0F}), lobedOutline(0.1F, {50000.0F, 16667.0F}), lobedOutline(1.0F, {1e6F, 333333.0F})
@@ -531,6 +533,8 @@ TEST(TessellatorConvexity, AnswerDoesNotDependOnTheFirstPoint) {
 		// Rounding puts the points along these sides a little off them.
 		{.points = withSidesCut({{0, 0}, {10, 3}, {1, 9}}, 7), .isConvex = true},
 		{.points = circleClosedInexactly, .isConvex = true},
+		// Floats this size are 1 apart, so the dent is four float steps deep, one more than is forgiven.
+		{.points = {{8388608, 0}, {8388658, 4}, {8388708, 0}, {8388708, 100}, {8388608, 100}}, .isConvex = false},
 		// Past a corner and back.
 		{.points = {{0, 0}, {2, 0}, {1, 0}, {1, 1}}, .isConvex = false},
 		{.points = {{0, 0}, {largest, 0}, {largest, largest}, {largest * 0.5F, largest * 0.1F}, {0, largest}}, .isConvex = false},

@@ -53,7 +53,7 @@ namespace cedar {
 		// triangles turned backwards, which are thinner than that.
 		//
 		// The slack is three steps of a float the size of the largest coordinate. Rounding the points of a
-		// convex outline dents it by up to sqrt(2) steps, points computed in float along a side are up to 2.7
+		// convex outline dents it by up to sqrt(2) steps, points computed in float along a side are up to 2.8
 		// off it, and a circle closed by computing its last point at 2 pi misses its first by just under 3.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
 			const size_t n = vertices.size();
