@@ -9,6 +9,13 @@
 // position); only the ODD and NONZERO winding rules; no user-data coordinate
 // interpolation at intersections; std-backed priority queue and region pool; the
 // setjmp/longjmp out-of-memory escape is gone (mesh ops always succeed here).
+// Coordinates are doubles, as GLU's are and libtess2's aren't.
+//
+// The sweep keeps its active edges in order by asking which side of an edge a
+// vertex is on, and reads that order back as topology. Every answer has to fit one
+// set of straight edges: if rounding lets two of them contradict each other, the
+// edges meeting at a vertex stop being neighbours, and regions get closed against
+// the wrong edges. So edgeSign is exact, and a crossing is placed on its edges.
 
 #include "cedar/vector/tess/Dict.h"
 #include "cedar/vector/tess/Mesh.h"
@@ -37,7 +44,7 @@ namespace cedar::tess {
 
 	class Sweep {
 	  public:
-		Sweep(Mesh& tessMesh, WindingRule rule, const float boundsMin[2], const float boundsMax[2]);
+		Sweep(Mesh& tessMesh, WindingRule rule, const double boundsMin[2], const double boundsMax[2]);
 
 		Sweep(const Sweep&) = delete;
 		Sweep& operator=(const Sweep&) = delete;
@@ -73,7 +80,7 @@ namespace cedar::tess {
 		void		  connectLeftDegenerate(ActiveRegion* regUp, Vertex* vEvent);
 		void		  connectLeftVertex(Vertex* vEvent);
 		void		  sweepEvent(Vertex* vEvent);
-		void		  addSentinel(float smin, float smax, float t);
+		void		  addSentinel(double smin, double smax, double t);
 		void		  initEdgeDict();
 		void		  doneEdgeDict();
 		void		  removeDegenerateEdges();
@@ -86,8 +93,8 @@ namespace cedar::tess {
 		std::unique_ptr<Dict>	 dict;
 		PriorityQueue			 pq;
 		std::deque<ActiveRegion> regionPool;
-		float					 bmin[2]{0.0F, 0.0F};
-		float					 bmax[2]{0.0F, 0.0F};
+		double					 bmin[2]{0.0, 0.0};
+		double					 bmax[2]{0.0, 0.0};
 	};
 
 } // namespace cedar::tess

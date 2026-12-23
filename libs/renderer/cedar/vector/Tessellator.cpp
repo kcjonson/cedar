@@ -142,9 +142,9 @@ namespace cedar {
 			}
 
 			// Bounds in sweep space, for the sentinel edges.
-			float bmin[2] = {0.0F, 0.0F};
-			float bmax[2] = {0.0F, 0.0F};
-			bool  first = true;
+			double bmin[2] = {0.0, 0.0};
+			double bmax[2] = {0.0, 0.0};
+			bool   first = true;
 			for (Vertex* v = mesh.vHead.next; v != &mesh.vHead; v = v->next) {
 				if (first) {
 					bmin[0] = bmax[0] = v->s;
@@ -177,7 +177,7 @@ namespace cedar {
 					Vertex* v = e->org;
 					if (v->idx < 0) {
 						v->idx = static_cast<int>(outMesh.vertices.size());
-						outMesh.vertices.push_back(cedar::Vec2{v->s, flipT ? -v->t : v->t});
+						outMesh.vertices.push_back(cedar::Vec2{static_cast<float>(v->s), static_cast<float>(flipT ? -v->t : v->t)});
 					}
 					e = e->lnext;
 				} while (e != f->anEdge);
