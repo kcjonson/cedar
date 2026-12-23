@@ -36,11 +36,11 @@ namespace cedar {
 		Tessellator(Tessellator&&) = delete;
 		Tessellator& operator=(Tessellator&&) = delete;
 
-		// Tessellate a single closed contour. Returns false on error.
+		// Tessellate a single closed contour. Returns false on error, an infinite or NaN point included.
 		bool Tessellate(const VectorPath& path, TessellatedMesh& outMesh, const TessellatorOptions& options = {});
 
 		// Tessellate multiple contours resolved together by the winding rule (outer boundary
-		// plus holes). Returns false on error.
+		// plus holes). Returns false on error, an infinite or NaN point in any contour included.
 		bool Tessellate(std::span<const VectorPath> contours, TessellatedMesh& outMesh, const TessellatorOptions& options = {});
 	};
 

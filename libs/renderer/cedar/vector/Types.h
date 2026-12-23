@@ -69,7 +69,7 @@ namespace cedar {
 			if (spread == 1) { // reflect
 				float whole = 0.0F;
 				float frac = std::modf(std::fabs(t), &whole);
-				if ((static_cast<int>(whole) & 1) != 0) {
+				if (std::fmod(whole, 2.0F) == 1.0F) { // an int cannot hold an infinite or huge one
 					frac = 1.0F - frac;
 				}
 				t = frac;
