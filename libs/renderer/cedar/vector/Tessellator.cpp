@@ -17,58 +17,99 @@ namespace cedar {
 
 		constexpr size_t kMaxOutputVertices = 65535; // index type is uint16_t
 
-		// Convex test: all edge cross products share a sign and the outline turns once round,
-		// which a pentagram (same-sign turns, twice round) does not. Convex shapes can use an O(n) fan.
+		struct Offset {
+			double x;
+			double y;
+		};
+
+		// Exact for floats within 2^29 of each other in size, and then so is the sign of a cross product.
+		Offset offsetBetween(cedar::Vec2 from, cedar::Vec2 to) {
+			return {static_cast<double>(to.x) - from.x, static_cast<double>(to.y) - from.y};
+		}
+
+		double crossProduct(Offset a, Offset b) {
+			return (a.x * b.y) - (a.y * b.x);
+		}
+
+		double dotProduct(Offset a, Offset b) {
+			return (a.x * b.x) + (a.y * b.y);
+		}
+
+		// Whether a fan can fill the outline. True when some of its points, in order, are the corners of a
+		// convex polygon turning once round, and the rest run along its sides: within `slack` of the side, and
+		// never more than that back towards its start. However many points there are and whichever comes first,
+		// a fan then paints no further than three times the slack outside the outline, and twice only in
+		// slivers thinner than that.
+		//
+		// The slack is what rounding a convex outline's points to float can dent it by: half a step in x and
+		// in y, once for the point and once for the side.
 		bool isConvexPolygon(const std::vector<cedar::Vec2>& vertices) {
-			if (vertices.size() < 3) {
+			const size_t n = vertices.size();
+			if (n < 3) {
 				return false;
 			}
-			// A corner is straight when it turns by less than moving its points a rounding step would.
-			// Capped, so the slack doesn't grow with an outline's distance from the origin.
-			constexpr float kMaxStraightCross = 1e-6F;
-			float			largestCoordinate = 0.0F;
-			for (const auto& vertex : vertices) {
-				largestCoordinate = std::max({largestCoordinate, std::abs(vertex.x), std::abs(vertex.y)});
-			}
-			const float roundingStep = largestCoordinate * std::numeric_limits<float>::epsilon();
-
-			int			 sign = 0;
-			float		 turning = 0.0F;
-			const size_t n = vertices.size();
-			// A repeated point's edge has no direction, only rounding; the corner there is between the
-			// edges either side of it.
-			const auto isRepeat = [&](cedar::Vec2 edge) {
-				return std::abs(edge.x) <= roundingStep && std::abs(edge.y) <= roundingStep;
-			};
-			cedar::Vec2 edge1{0.0F, 0.0F};
-			for (size_t i = n; i-- > 0 && isRepeat(edge1);) {
-				edge1 = vertices[(i + 1) % n] - vertices[i];
-			}
+			size_t start = 0; // furthest left, so a corner of the hull
+			float  largestCoordinate = 0.0F;
+			double doubleArea = 0.0;
 			for (size_t i = 0; i < n; ++i) {
-				const cedar::Vec2 edge2 = vertices[(i + 1) % n] - vertices[i];
-				if (isRepeat(edge2)) {
-					continue;
+				const cedar::Vec2 vertex = vertices[i];
+				if (vertex.x < vertices[start].x || (vertex.x == vertices[start].x && vertex.y < vertices[start].y)) {
+					start = i;
 				}
-				const float cross = (edge1.x * edge2.y) - (edge1.y * edge2.x);
-				const float dot = (edge1.x * edge2.x) + (edge1.y * edge2.y);
-				const float span = std::abs(edge1.x) + std::abs(edge1.y) + std::abs(edge2.x) + std::abs(edge2.y);
-				edge1 = edge2;
-				if (std::abs(cross) < std::min(kMaxStraightCross, roundingStep * span) || cross == 0.0F) {
-					if (dot < 0.0F) {
-						return false; // doubles back on itself
-					}
-					continue;
+				largestCoordinate = std::max({largestCoordinate, std::abs(vertex.x), std::abs(vertex.y)});
+				if (i > 0) {
+					doubleArea += crossProduct(offsetBetween(vertices[0], vertices[i - 1]), offsetBetween(vertices[0], vertex));
 				}
-				const int currentSign = (cross > 0) ? 1 : -1;
-				if (sign == 0) {
-					sign = currentSign;
-				} else if (sign != currentSign) {
-					return false;
-				}
-				turning += std::atan2(cross, dot);
 			}
-			// One turn round is 2 pi, twice is 4 pi; anything past 3 pi crosses itself.
-			return std::abs(turning) < 3.0F * std::numbers::pi_v<float>;
+			if (!(std::abs(doubleArea) > 0.0)) {
+				return false;
+			}
+			const double orientation = doubleArea > 0.0 ? 1.0 : -1.0;
+
+			// Graham's scan over points already in order: drop each corner that is straight or turns back.
+			// Positions count from `start`, and the last one is `start` again.
+			const auto at = [&](size_t position) {
+				return vertices[(start + position) % n];
+			};
+			std::vector<size_t> corners;
+			corners.reserve(n + 1);
+			for (size_t position = 0; position <= n; ++position) {
+				while (corners.size() >= 2) {
+					const cedar::Vec2 corner = at(corners.back());
+					const Offset	  before = offsetBetween(at(corners[corners.size() - 2]), corner);
+					if (orientation * crossProduct(before, offsetBetween(corner, at(position))) > 0.0) {
+						break;
+					}
+					corners.pop_back();
+				}
+				corners.push_back(position);
+			}
+
+			const double step =
+				static_cast<double>(std::nextafter(largestCoordinate, std::numeric_limits<float>::infinity())) - largestCoordinate;
+			const double slack = std::numbers::sqrt2 * step;
+			// Every corner left turns the same way, so once round is one run of sides going right and one going left.
+			int	 turnarounds = 0;
+			bool wasGoingRight = false;
+			for (size_t side = 0; side + 1 < corners.size(); ++side) {
+				const cedar::Vec2 from = at(corners[side]);
+				const cedar::Vec2 to = at(corners[side + 1]);
+				const bool		  goingRight = to.x > from.x || (to.x == from.x && to.y > from.y);
+				turnarounds += static_cast<int>(goingRight != wasGoingRight);
+				wasGoingRight = goingRight;
+				const Offset along = offsetBetween(from, to);
+				const double sideSlack = slack * std::sqrt(dotProduct(along, along));
+				double		 furthest = 0.0;
+				for (size_t position = corners[side] + 1; position <= corners[side + 1]; ++position) {
+					const Offset offset = offsetBetween(from, at(position));
+					const double progress = dotProduct(along, offset);
+					if (!(std::abs(crossProduct(along, offset)) <= sideSlack && progress >= furthest - sideSlack)) {
+						return false;
+					}
+					furthest = std::max(furthest, progress);
+				}
+			}
+			return turnarounds == 2;
 		}
 
 		// Fan from an inserted centroid: one interior sample point so per-vertex gradient fills
@@ -78,13 +119,16 @@ namespace cedar {
 			// Polygon centroid: an approximation of a radial gradient's center (exact only when
 			// the gradient origin sits at the centroid). Good enough for the symmetric fills this
 			// path serves; off-center radials get an interpolated, not placed, bright spot.
-			cedar::Vec2 centroid{0.0F, 0.0F};
+			// Summed in double: in float, the sum for a small shape far from the origin lands outside it.
+			double sumX = 0.0;
+			double sumY = 0.0;
 			for (const auto& v : vertices) {
-				centroid.x += v.x;
-				centroid.y += v.y;
+				sumX += v.x;
+				sumY += v.y;
 			}
-			centroid.x /= static_cast<float>(n);
-			centroid.y /= static_cast<float>(n);
+			const cedar::Vec2 centroid{
+				static_cast<float>(sumX / static_cast<double>(n)), static_cast<float>(sumY / static_cast<double>(n))
+			};
 
 			outMesh.vertices.reserve(n + 1);
 			outMesh.vertices.push_back(centroid);
@@ -250,14 +294,14 @@ namespace cedar {
 			LOG_WARNING(Renderer, "Tessellator: Path is not closed, closing it automatically");
 		}
 
-		// Gradient fills want an interior sample point: fan from an inserted centroid (convex only).
-		if (options.fanFromCentroid && isConvexPolygon(path.vertices)) {
-			tessellateCentroidFan(path.vertices, outMesh);
-			return true;
-		}
 		// Convex fast path (circles, ellipses, simple shapes): O(n) fan.
 		if (isConvexPolygon(path.vertices)) {
-			tessellateConvexFan(path.vertices, outMesh);
+			if (options.fanFromCentroid) {
+				// Gradient fills want an interior sample point.
+				tessellateCentroidFan(path.vertices, outMesh);
+			} else {
+				tessellateConvexFan(path.vertices, outMesh);
+			}
 			return true;
 		}
 		// Concave / self-intersecting: sweep-line over a single contour.

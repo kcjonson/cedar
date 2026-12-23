@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -37,6 +38,27 @@ namespace {
 		p.isClosed = true;
 		p.vertices = std::move(verts);
 		return p;
+	}
+
+	// Three lobes, `width` across and centred at `center`.
+	std::vector<Vec2> lobedOutline(float width, Vec2 center) {
+		std::vector<Vec2> points;
+		for (int i = 0; i < 120; ++i) {
+			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 120.0F;
+			const float radius = 0.5F * width * (1.0F + (0.35F * std::sin(3.0F * angle)));
+			points.push_back(center + (Vec2{std::cos(angle), std::sin(angle)} * radius));
+		}
+		return points;
+	}
+
+	double outlineArea(const std::vector<Vec2>& points) {
+		double doubled = 0.0;
+		for (size_t i = 0; i < points.size(); ++i) {
+			const Vec2 from = points[i] - points[0];
+			const Vec2 to = points[(i + 1) % points.size()] - points[0];
+			doubled += (static_cast<double>(from.x) * to.y) - (static_cast<double>(to.x) * from.y);
+		}
+		return std::abs(doubled) * 0.5;
 	}
 
 } // namespace
@@ -438,27 +460,71 @@ TEST(TessellatorConvexity, RepeatedPointsDoNotHideConcaveCorners) {
 	EXPECT_NEAR(meshArea(mesh), 6400.0, 1.0);
 }
 
-// Out along a spike and back over it: every corner is straight or turns the same way.
+// Back over a spike, and back and forth along a side: every corner is straight or turns the same way.
 TEST(TessellatorConvexity, OutlineDoublingBackIsNotConvex) {
 	TessellatedMesh mesh;
 	ASSERT_TRUE(Tessellator().Tessellate(makePath({{1, 3}, {2, 3}, {2, 2}, {2, 3}, {2, 2}}), mesh));
 	EXPECT_NEAR(meshArea(mesh), 0.5, 1e-5);
+	ASSERT_TRUE(Tessellator().Tessellate(makePath({{0, 0}, {0, 1}, {3, 1}, {2, 1}, {3, 1}}), mesh));
+	EXPECT_NEAR(meshArea(mesh), 1.5, 1e-5);
 }
 
-// Metres across a few centimetres: each corner's cross product is tiny, concave ones included.
+// Each corner is next to straight, by its cross product when small and by float's steps when far from the
+// origin, and only together do they make the dents between the lobes.
 TEST(TessellatorConvexity, SmallDenseConcaveOutline) {
-	std::vector<Vec2> points;
-	double			  shoelace = 0.0;
-	for (int i = 0; i < 120; ++i) {
-		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 120.0F;
-		const float radius = 0.05F * (1.0F + (0.35F * std::sin(3.0F * angle)));
-		points.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+	const std::vector<std::vector<Vec2>> outlines = {
+		lobedOutline(0.1F, {0.0F, 0.0F}), lobedOutline(0.1F, {50000.0F, 16667.0F}), lobedOutline(1.0F, {1e6F, 333333.0F})
+	};
+	for (const std::vector<Vec2>& points : outlines) {
+		TessellatedMesh mesh;
+		ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh));
+		EXPECT_NEAR(meshArea(mesh), outlineArea(points), outlineArea(points) * 1e-4) << points[0].x;
 	}
-	for (size_t i = 0; i < points.size(); ++i) {
-		const Vec2 next = points[(i + 1) % points.size()];
-		shoelace += 0.5 * ((static_cast<double>(points[i].x) * next.y) - (static_cast<double>(next.x) * points[i].y));
+}
+
+// A 100 by 50 box with one long side bowed in by 0.1 over 600 points.
+TEST(TessellatorConvexity, GentleBowIsNotConvex) {
+	std::vector<Vec2> points = {{0, 0}};
+	for (int i = 1; i < 600; ++i) {
+		const float x = 100.0F * static_cast<float>(i) / 600.0F;
+		points.push_back({x, 0.4F * (x / 100.0F) * (1.0F - (x / 100.0F))});
 	}
+	points.insert(points.end(), {{100, 0}, {100, 50}, {0, 50}});
 	TessellatedMesh mesh;
 	ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh));
-	EXPECT_NEAR(meshArea(mesh), shoelace, shoelace * 1e-4);
+	EXPECT_NEAR(meshArea(mesh), 4993.3333, 0.01);
+}
+
+// Whichever point comes first, and either way round: the inserted centre shows which way it was filled.
+TEST(TessellatorConvexity, AnswerDoesNotDependOnTheFirstPoint) {
+	struct Outline {
+		std::vector<Vec2> points;
+		bool			  isConvex;
+	};
+	std::vector<Vec2> circleFarOff;
+	for (int i = 0; i <= 64; ++i) {
+		const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / 64.0F;
+		circleFarOff.push_back(Vec2{70000.0F, -30000.0F} + (Vec2{std::cos(angle), std::sin(angle)} * 3.0F));
+	}
+	const std::vector<Outline> outlines = {
+		// Points along the sides, a repeated corner, and a closing point.
+		{.points = {{0, 0}, {0.1F, 0}, {0.7F, 0}, {1, 0}, {1, 0.3F}, {1, 1}, {1, 1}, {0.4F, 1}, {0, 1}, {0, 0.9F}, {0, 0}},
+		 .isConvex = true},
+		{.points = circleFarOff, .isConvex = true},
+		{.points = {{100, 0}, {100, 40}, {40, 40}, {40, 40}, {40, 100}, {0, 100}, {0, 0}, {100, 0}}, .isConvex = false},
+		{.points = lobedOutline(1.0F, {1e6F, 333333.0F}), .isConvex = false},
+	};
+	for (const Outline& outline : outlines) {
+		std::vector<Vec2> points = outline.points;
+		for (size_t turn = 0; turn < 2 * points.size(); ++turn) {
+			if (turn == points.size()) {
+				std::ranges::reverse(points);
+			}
+			TessellatedMesh mesh;
+			ASSERT_TRUE(Tessellator().Tessellate(makePath(points), mesh, {.fanFromCentroid = true}));
+			EXPECT_EQ(mesh.vertices.size() == points.size() + 1, outline.isConvex) << points[0].x << ", " << points[0].y;
+			EXPECT_NEAR(meshArea(mesh), outlineArea(points), outlineArea(points) * 1e-3) << points[0].x << ", " << points[0].y;
+			std::ranges::rotate(points, points.begin() + 1);
+		}
+	}
 }
